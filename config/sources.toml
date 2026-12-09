@@ -1,0 +1,67 @@
+version = 1
+
+[[organizations]]
+id = "cambridge"
+name = "University of Cambridge"
+kind = "university"
+website = "https://www.cam.ac.uk/"
+
+[[organizations]]
+id = "cambridge-genetics"
+name = "Department of Genetics"
+kind = "department"
+parent_id = "cambridge"
+website = "https://www.gen.cam.ac.uk/"
+
+[[organizations]]
+id = "cambridge-biochemistry"
+name = "Department of Biochemistry"
+kind = "department"
+parent_id = "cambridge"
+website = "https://www.bioc.cam.ac.uk/"
+
+[[organizations]]
+id = "mrc-lmb"
+name = "MRC Laboratory of Molecular Biology"
+kind = "institute"
+website = "https://mrclmb.ac.uk/"
+
+# A separate institute record deliberately avoids asserting that LMB is a
+# University department. ROR mappings remain unset until independently verified.
+
+[[sources]]
+id = "cambridge-genetics-labs"
+organization_id = "cambridge-genetics"
+kind = "labs"
+url = "https://www.gen.cam.ac.uk/research/research-groups"
+parser = "lab_table"
+enabled = true
+access_reviewed = false
+access_notes = "Public directory inspected 2026-12-09. Terms and reuse review pending; live collection is gated. Includes visitors and affiliates. Staging and external links require review."
+allowed_hosts = ["www.gen.cam.ac.uk"]
+row_selector = "main table tbody tr, main table > tr"
+name_selector = "td:nth-of-type(2)"
+header_labels = ["Research Title"]
+link_selector = "td:nth-of-type(2) a[href]"
+leader_selector = "td:nth-of-type(1)"
+min_records = 10
+max_pages = 1
+refresh_days = 30
+
+[[sources]]
+id = "cambridge-genetics-pis"
+organization_id = "cambridge-genetics"
+kind = "pis"
+url = "https://www.gen.cam.ac.uk/people?classification%5B14%5D=14"
+parser = "people_cards"
+enabled = true
+access_reviewed = false
+access_notes = "People markup inspected 2026-12-09. Filter copied from official group-leader link, with production hostname. Filter meaning and completeness need review. Every person is a PI candidate, not confirmed leadership. Terms review pending."
+allowed_hosts = ["www.gen.cam.ac.uk"]
+row_selector = "main [data-testid='card-person']"
+name_selector = "[data-testid='card-name']"
+role_selector = "[data-testid='card-roles']"
+next_selector = "a[rel='next']"
+min_records = 1
+max_pages = 10
+refresh_days = 30

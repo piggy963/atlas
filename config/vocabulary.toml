@@ -1,0 +1,26 @@
+# Starter terms, not a complete taxonomy. Ontology mappings require review.
+version = 1
+
+[[terms]]
+id = "method:cryo-em"
+label = "Cryo-electron microscopy"
+facet = "experimental_method"
+aliases = ["cryo-EM", "cryogenic electron microscopy"]
+
+[[terms]]
+id = "method:flow-cytometry"
+label = "Flow cytometry"
+facet = "experimental_method"
+aliases = ["flow cytometry"]
+
+[[terms]]
+id = "topic:virology"
+label = "Virology"
+facet = "topic"
+aliases = ["virology"]
+
+[[terms]]
+id = "method:molecular-dynamics"
+label = "Molecular dynamics"
+facet = "computational_method"
+aliases = ["molecular dynamics"]

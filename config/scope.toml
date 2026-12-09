@@ -1,0 +1,22 @@
+# Planning inventory only. The collector reads sources.toml, not this file.
+# Expand this inventory before claiming Cambridge-wide coverage.
+version = 1
+coverage_claim = "Pilot scaffold; Cambridge-wide inventory is incomplete"
+
+[[units]]
+organization_id = "cambridge-genetics"
+status = "pilot_configured"
+directory = "https://www.gen.cam.ac.uk/research/research-groups"
+gap = "Filtered people roster completeness and independent leadership need review"
+
+[[units]]
+organization_id = "cambridge-biochemistry"
+status = "planned"
+directory = "https://www.bioc.cam.ac.uk/research"
+gap = "Faculty directory adapter and source access review not yet implemented"
+
+[[units]]
+organization_id = "mrc-lmb"
+status = "planned"
+directory = "https://mrclmb.ac.uk/science/"
+gap = "Filtered group-leader listing adapter and source access review not yet implemented"

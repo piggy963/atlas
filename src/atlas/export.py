@@ -1,0 +1,50 @@
+"""Minimal public projection: verified identities and source links only."""
+
+import json
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from atlas.db import now
+
+
+def export_verified(connection: sqlite3.Connection, output: Path) -> int:
+    records = []
+    for lab in connection.execute(
+        "SELECT l.* FROM labs l JOIN entities e ON e.id=l.id "
+        "WHERE e.review_status='verified' AND NOT EXISTS "
+        "(SELECT 1 FROM entity_redirects r WHERE r.old_id=l.id) ORDER BY l.id"
+    ):
+        evidence = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT a.field,f.final_url AS source_url,a.observed_at "
+                "FROM assertions a JOIN fetches f ON f.id=a.fetch_id "
+                "WHERE a.entity_id=? AND a.review_status='verified' AND a.evidence_type='source' "
+                "ORDER BY a.field,a.observed_at",
+                (lab["id"],),
+            )
+        ]
+        records.append(
+            {
+                "id": lab["id"],
+                "name": lab["name"],
+                "website": lab["website"],
+                "active_status": lab["active_status"],
+                "sources": evidence,
+            }
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=output.parent, prefix=".atlas-export-", suffix=".json")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(
+                {"schema_version": 1, "generated_at": now(), "labs": records}, stream, indent=2
+            )
+            stream.write("\n")
+        os.replace(temporary, output)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return len(records)
