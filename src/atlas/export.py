@@ -14,7 +14,12 @@ def export_verified(connection: sqlite3.Connection, output: Path) -> int:
     for lab in connection.execute(
         "SELECT l.* FROM labs l JOIN entities e ON e.id=l.id "
         "WHERE e.review_status='verified' AND NOT EXISTS "
-        "(SELECT 1 FROM entity_redirects r WHERE r.old_id=l.id) ORDER BY l.id"
+        "(SELECT 1 FROM entity_redirects r WHERE r.old_id=l.id) "
+        "AND (NOT EXISTS (SELECT 1 FROM source_entity_mappings m JOIN processing_state p "
+        "ON p.candidate_id=m.candidate_id WHERE m.entity_id=l.id) "
+        "OR EXISTS (SELECT 1 FROM source_entity_mappings m JOIN processing_state p "
+        "ON p.candidate_id=m.candidate_id WHERE m.entity_id=l.id AND p.scope_status='included')) "
+        "ORDER BY l.id"
     ):
         evidence = [
             dict(row)
@@ -32,6 +37,18 @@ def export_verified(connection: sqlite3.Connection, output: Path) -> int:
                 "name": lab["name"],
                 "website": lab["website"],
                 "active_status": lab["active_status"],
+                "research_title": lab["research_title"],
+                "summary": lab["summary"],
+                "field_evidence": [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT ef.field,a.evidence_type,a.rule_version,a.observed_at,"
+                        "f.final_url AS source_url FROM entity_fields ef JOIN assertions a "
+                        "ON a.id=ef.assertion_id LEFT JOIN fetches f ON f.id=a.fetch_id "
+                        "WHERE ef.entity_id=? ORDER BY ef.field",
+                        (lab["id"],),
+                    )
+                ],
                 "sources": evidence,
             }
         )

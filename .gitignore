@@ -8,5 +8,6 @@ __pycache__/
 data/*.sqlite*
 data/cache/
 data/exports/
+data/backups/
 build/
 dist/

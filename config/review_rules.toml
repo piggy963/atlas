@@ -1,0 +1,52 @@
+# Human scope decisions supplied by the project owner on 2026-12-13.
+# These exclude Genetics department membership, not the person's existence.
+# Name matches are restricted to the specified organization and entity kind.
+version = 1
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Neha Bhatia"
+reason = "Project owner reviewed: no lab within Genetics department scope."
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Matt Castle"
+reason = "Project owner reviewed: no lab within Genetics department scope."
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Jukka Corander"
+reason = "Project owner scope review; Sanger profile lists Sanger associate faculty and University of Oslo. https://www.sanger.ac.uk/external_person/corander-jukka/"
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Carol Edwards"
+reason = "Project owner reviewed: no lab within Genetics department scope."
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Paul Flicek"
+reason = "Project owner reviewed: no lab within Genetics department scope."
+
+[[rules]]
+organization_id = "cambridge-genetics"
+kind = "researcher"
+action = "exclude"
+match_type = "name"
+value = "Ben Hall"
+reason = "Project owner reviewed: no lab within Genetics department scope."

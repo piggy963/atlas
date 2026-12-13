@@ -3,13 +3,19 @@
 import argparse
 import json
 import logging
+import sqlite3
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
 from atlas.config import load_registry, load_vocabulary
 from atlas.db import connect, dump_report, migrate, sync_registry
+from atlas.evidence import override_field
 from atlas.export import export_verified
+from atlas.merge import merge_entities
 from atlas.pipeline import discover
+from atlas.processing import add_rule, reconcile
+from atlas.profiles import enrich_profiles
 from atlas.review import accept_candidate
 
 
@@ -48,6 +54,45 @@ def main(argv: list[str] | None = None) -> int:
     accept.add_argument("--entity-id", help="Link to an existing entity after manual review")
     export = commands.add_parser("export", help="Atomically export verified lab identities")
     export.add_argument("--output", type=Path, default=Path("data/exports/labs.json"))
+    process = commands.add_parser(
+        "reconcile", help="Resolve identities, fields and department leadership"
+    )
+    process.add_argument("--organization", required=True)
+    process.add_argument("--rules", type=Path, default=Path("config/review_rules.toml"))
+    enrich = commands.add_parser("enrich", help="Collect a bounded set of official profiles")
+    enrich.add_argument("--source", required=True)
+    enrich.add_argument("--limit", type=int, default=10)
+    enrich.add_argument("--cache", type=Path, default=Path("data/cache"))
+    rules = commands.add_parser("rules", help="List persistent manual rules")
+    rules.add_argument("--organization", required=True)
+    rule = commands.add_parser("rule-add", help="Remember a scoped alias or exclusion")
+    rule.add_argument("--organization", required=True)
+    rule.add_argument("--kind", choices=["lab", "researcher"], required=True)
+    rule.add_argument("--action", choices=["alias", "exclude"], required=True)
+    rule.add_argument("--match-type", choices=["name", "url"], default="name")
+    rule.add_argument("--value", required=True)
+    rule.add_argument("--target-entity")
+    rule.add_argument("--reason", required=True)
+    disable = commands.add_parser(
+        "rule-disable", help="Disable a rule without deleting its history"
+    )
+    disable.add_argument("rule_id")
+    field = commands.add_parser("field-set", help="Persist a manual field correction")
+    field.add_argument("--entity", required=True)
+    field.add_argument("--field", required=True)
+    field.add_argument("--value", required=True)
+    field.add_argument("--reason", required=True)
+    merge = commands.add_parser("merge", help="Merge manually confirmed duplicate identities")
+    merge.add_argument("--from-id", required=True)
+    merge.add_argument("--into-id", required=True)
+    merge.add_argument("--organization", required=True)
+    merge.add_argument("--reason", required=True)
+    entities = commands.add_parser("entities", help="Find canonical IDs and their scope")
+    entities.add_argument("--organization", required=True)
+    entities.add_argument("--kind", choices=["lab", "researcher"])
+    entities.add_argument("--name", default="")
+    details = commands.add_parser("details", help="Inspect selected fields and their evidence")
+    details.add_argument("entity_id")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     if args.command == "discover" and bool(args.html) != bool(args.observed_at):
@@ -94,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                     [
                         dict(row)
                         for row in connection.execute(
-                            "SELECT r.id,r.candidate_id,c.kind,c.name,c.url,r.reason "
+                            "SELECT r.id,r.candidate_id,r.entity_id,c.kind,c.name,c.url,r.reason "
                             "FROM review_items r "
                             "LEFT JOIN candidates c ON c.id=r.candidate_id WHERE r.status='open' "
                             "ORDER BY r.created_at"
@@ -111,8 +156,93 @@ def main(argv: list[str] | None = None) -> int:
                     {"labs": export_verified(connection, args.output), "output": str(args.output)}
                 )
             )
+        elif args.command == "reconcile":
+            if args.rules.exists():
+                with args.rules.open("rb") as stream:
+                    data = tomllib.load(stream)
+                for rule in data.get("rules", []):
+                    disabled = connection.execute(
+                        "SELECT 1 FROM processing_rules WHERE organization_id=? AND kind=? "
+                        "AND match_type=? AND match_value=? AND active=0",
+                        (rule["organization_id"], rule["kind"], rule["match_type"], rule["value"]),
+                    ).fetchone()
+                    if not disabled:
+                        add_rule(connection, **rule)
+            print(json.dumps(reconcile(connection, args.organization), indent=2))
+        elif args.command == "enrich":
+            registry = load_registry(args.config)
+            source = next((s for s in registry.sources if s.id == args.source), None)
+            if source is None:
+                raise ValueError("Unknown source")
+            sync_registry(connection, registry)
+            result = enrich_profiles(connection, source, args.cache, args.limit)
+            print(json.dumps(result, indent=2))
+            return 2 if result["failed"] else 0
+        elif args.command == "rules":
+            print(
+                json.dumps(
+                    [
+                        dict(r)
+                        for r in connection.execute(
+                            "SELECT * FROM processing_rules WHERE organization_id=?",
+                            (args.organization,),
+                        )
+                    ],
+                    indent=2,
+                )
+            )
+        elif args.command == "rule-add":
+            print(
+                add_rule(
+                    connection,
+                    args.organization,
+                    args.kind,
+                    args.action,
+                    args.match_type,
+                    args.value,
+                    args.reason,
+                    args.target_entity,
+                )
+            )
+        elif args.command == "rule-disable":
+            with connection:
+                changed = connection.execute(
+                    "UPDATE processing_rules SET active=0 WHERE id=?", (args.rule_id,)
+                ).rowcount
+                if not changed:
+                    raise ValueError("Unknown rule")
+        elif args.command == "field-set":
+            override_field(connection, args.entity, args.field, args.value, args.reason)
+        elif args.command == "merge":
+            print(
+                merge_entities(
+                    connection, args.from_id, args.into_id, args.organization, args.reason
+                )
+            )
+        elif args.command == "entities":
+            rows = connection.execute(
+                "SELECT DISTINCT e.id,e.kind,e.review_status,COALESCE(l.name,r.name) AS name,"
+                "p.scope_status FROM entities e JOIN source_entity_mappings m ON m.entity_id=e.id "
+                "JOIN candidates c ON c.id=m.candidate_id JOIN sources s ON s.id=c.source_id "
+                "LEFT JOIN labs l ON l.id=e.id LEFT JOIN researchers r ON r.id=e.id "
+                "LEFT JOIN processing_state p ON p.candidate_id=c.id "
+                "AND p.organization_id=s.organization_id "
+                "WHERE s.organization_id=? AND (? IS NULL OR e.kind=?) "
+                "AND COALESCE(l.name,r.name) LIKE ? ORDER BY name",
+                (args.organization, args.kind, args.kind, "%" + args.name + "%"),
+            )
+            print(json.dumps([dict(row) for row in rows], indent=2))
+        elif args.command == "details":
+            rows = connection.execute(
+                "SELECT ef.field,a.value_json,a.evidence_type,a.rule_version,a.observed_at,"
+                "f.final_url AS source_url,ef.priority FROM entity_fields ef "
+                "JOIN assertions a ON a.id=ef.assertion_id LEFT JOIN fetches f ON f.id=a.fetch_id "
+                "WHERE ef.entity_id=? ORDER BY ef.field",
+                (args.entity_id,),
+            )
+            print(json.dumps([dict(row) for row in rows], indent=2))
         return 0
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, sqlite3.Error) as error:
         logging.error("%s", error)
         return 1
     finally:

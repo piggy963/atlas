@@ -9,7 +9,7 @@ from pydantic import Field
 
 from atlas.config import Source, StrictModel
 
-PARSER_VERSION = "directory-v1"
+PARSER_VERSION = "directory-v2"
 
 
 def canonical_url(url: str) -> str:
@@ -65,6 +65,8 @@ def parse_directory(html: str, source: Source, page_url: str) -> ParsedPage:
         if url and urlsplit(url).scheme not in ("https", "http"):
             url = None
         fields = {"name": name}
+        if source.parser == "lab_table":
+            fields["research_title"] = name
         if url:
             fields["url"] = url
         for key, selector in (

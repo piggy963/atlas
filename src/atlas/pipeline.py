@@ -107,6 +107,7 @@ def discover(
     issues = []
     status = "success"
     pages = rows = 0
+    all_live = True
     records: list[tuple[Candidate, str, str]] = []
     visited: set[str] = set()
     seen_keys: set[str] = set()
@@ -147,6 +148,7 @@ def discover(
                     connection.commit()
                     raise
                 fetch_id = new_id()
+                all_live = all_live and page.acquisition == "live" and mode == "live"
                 connection.execute(
                     "INSERT INTO fetches VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (
@@ -160,7 +162,7 @@ def discover(
                         page.cache_path,
                         page.content_type,
                         None,
-                        mode,
+                        page.acquisition if mode == "live" else "replay",
                     ),
                 )
                 connection.commit()
@@ -216,7 +218,7 @@ def discover(
                 "candidates_seen=?,issues_json=? WHERE id=?",
                 (now(), status, pages, rows, len(records), json.dumps(issues), run_id),
             )
-            if status == "success" and mode == "live":
+            if status == "success" and all_live:
                 connection.execute(
                     "UPDATE sources SET last_success_at=? WHERE id=?", (now(), source.id)
                 )

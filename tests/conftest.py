@@ -24,12 +24,12 @@ def connection(tmp_path, registry):
 
 @pytest.fixture
 def lab_source(registry):
-    return registry.sources[0].model_copy(update={"min_records": 1})
+    return registry.sources[0].model_copy(update={"min_records": 1, "access_reviewed": False})
 
 
 @pytest.fixture
 def pi_source(registry):
-    return registry.sources[1]
+    return registry.sources[1].model_copy(update={"access_reviewed": False})
 
 
 @pytest.fixture

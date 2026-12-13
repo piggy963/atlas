@@ -1,6 +1,8 @@
 """Bounded, host-restricted fetching with a content-addressed response cache."""
 
 import hashlib
+import json
+import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +33,7 @@ class Page:
     cache_path: str
     content_type: str
     text: str
+    acquisition: str = "live"
 
 
 def cache_page(cache: Path, body: bytes) -> tuple[str, str]:
@@ -53,6 +56,22 @@ class Fetcher:
         )
         self.last_request = 0.0
         self.robots: dict[str, RobotFileParser] = {}
+        self.interval = source.request_delay
+        cache.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, category: str, key: str) -> Path:
+        return self.cache / f"{category}-{hashlib.sha256(key.encode()).hexdigest()}.json"
+
+    def _load(self, path: Path) -> dict:
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, path: Path, value: dict) -> None:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(value))
+        os.replace(temporary, path)
 
     def __enter__(self):
         return self
@@ -73,8 +92,14 @@ class Fetcher:
 
     def request(self, url: str) -> httpx.Response:
         self.check_url(url)
+        state_path = self._path("host", str(urlsplit(url).hostname))
         for attempt in range(3):
-            time.sleep(max(0, self.source.request_delay - (time.monotonic() - self.last_request)))
+            state = self._load(state_path)
+            wait = max(0, state.get("next_request_at", 0) - time.time())
+            if wait > 30:
+                raise AccessBlocked("Host is cooling down; try a later run")
+            time.sleep(wait)
+            self._save(state_path, {"next_request_at": time.time() + self.interval})
             self.last_request = time.monotonic()
             try:
                 response = self.client.get(url)
@@ -83,7 +108,7 @@ class Fetcher:
                     raise
                 time.sleep(2**attempt)
                 continue
-            if response.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
+            if response.status_code not in (429, 500, 502, 503, 504):
                 return response
             retry = response.headers.get("Retry-After", "")
             try:
@@ -93,9 +118,15 @@ class Fetcher:
                     delay = (parsedate_to_datetime(retry) - datetime.now(UTC)).total_seconds()
                 except (ValueError, TypeError):
                     delay = 2**attempt
-            if delay > 30:
-                raise AccessBlocked("Server requested a longer pause; retry in a later run")
-            time.sleep(max(0, delay))
+            if response.status_code == 429:
+                delay = max(delay, 300)
+            self._save(state_path, {"next_request_at": time.time() + max(delay, self.interval)})
+            if response.status_code == 429 or delay > 30:
+                raise AccessBlocked(
+                    "Server requested a pause; host cooldown recorded for later runs"
+                )
+            if attempt == 2:
+                return response
         raise RuntimeError("unreachable")
 
     def check_robots(self, url: str) -> None:
@@ -103,13 +134,21 @@ class Fetcher:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin not in self.robots:
-            response = self.request(origin + "/robots.txt")
-            if response.status_code == 404:
-                lines = ["User-agent: *", "Disallow:"]
-            elif response.status_code == 200:
-                lines = response.text.splitlines()
+            policy_path = self._path("robots", origin)
+            cached = self._load(policy_path)
+            if cached.get("expires_at", 0) > time.time():
+                lines = cached["lines"]
             else:
-                raise AccessBlocked(f"Cannot establish robots policy: HTTP {response.status_code}")
+                response = self.request(origin + "/robots.txt")
+                if response.status_code == 404:
+                    lines = ["User-agent: *", "Disallow:"]
+                elif response.status_code == 200 and "<html" not in response.text.lower():
+                    lines = response.text.splitlines()
+                else:
+                    raise AccessBlocked(
+                        f"Cannot establish robots policy: HTTP {response.status_code}"
+                    )
+                self._save(policy_path, {"lines": lines, "expires_at": time.time() + 86400})
             rules = RobotFileParser()
             rules.parse(lines)
             self.robots[origin] = rules
@@ -122,9 +161,39 @@ class Fetcher:
         wait = max(delay or 0, interval, self.source.request_delay)
         if wait > 30:
             raise AccessBlocked("robots policy requires a longer collection interval")
-        time.sleep(max(0, wait - (time.monotonic() - self.last_request)))
+        self.interval = max(self.interval, wait)
+        # request() enforces this interval across fetcher instances and runs.
+        state_path = self._path("host", str(parts.hostname))
+        state = self._load(state_path)
+        self._save(
+            state_path,
+            {
+                "next_request_at": max(
+                    state.get("next_request_at", 0),
+                    time.time() + max(0, wait - (time.monotonic() - self.last_request)),
+                )
+            },
+        )
 
     def fetch(self, url: str) -> Page:
+        self.check_url(url)
+        index = self._load(self._path("page", url))
+        if index.get("expires_at", 0) > time.time():
+            body_path = Path(index["cache_path"])
+            if body_path.exists():
+                body = body_path.read_bytes()
+                if hashlib.sha256(body).hexdigest() == index["content_hash"]:
+                    return Page(
+                        url,
+                        index["final_url"],
+                        index["observed_at"],
+                        200,
+                        index["content_hash"],
+                        str(body_path),
+                        index["content_type"],
+                        body.decode(index.get("encoding", "utf-8")),
+                        "replay",
+                    )
         requested = url
         for _ in range(6):
             self.check_robots(url)
@@ -133,7 +202,7 @@ class Fetcher:
                 url = str(response.url.join(response.headers["location"]))
                 continue
             digest, path = cache_page(self.cache, response.content)
-            return Page(
+            page = Page(
                 requested,
                 str(response.url),
                 now(),
@@ -143,4 +212,18 @@ class Fetcher:
                 response.headers.get("content-type", ""),
                 response.text,
             )
+            if response.status_code == 200:
+                self._save(
+                    self._path("page", requested),
+                    {
+                        "expires_at": time.time() + self.source.cache_hours * 3600,
+                        "final_url": page.final_url,
+                        "observed_at": page.observed_at,
+                        "content_hash": digest,
+                        "cache_path": path,
+                        "content_type": page.content_type,
+                        "encoding": response.encoding or "utf-8",
+                    },
+                )
+            return page
         raise AccessBlocked("Redirect limit exceeded")

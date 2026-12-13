@@ -91,7 +91,17 @@ def sync_registry(connection: sqlite3.Connection, registry: Registry) -> None:
 
 def report(connection: sqlite3.Connection) -> dict:
     counts = {}
-    for table in ("organizations", "sources", "candidates", "labs", "researchers", "assertions"):
+    for table in (
+        "organizations",
+        "sources",
+        "candidates",
+        "labs",
+        "researchers",
+        "assertions",
+        "lab_leadership",
+        "processing_decisions",
+        "processing_rules",
+    ):
         counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     return {
         "counts": counts,
@@ -107,6 +117,13 @@ def report(connection: sqlite3.Connection) -> dict:
         ],
         "foreign_key_errors": [list(row) for row in connection.execute("PRAGMA foreign_key_check")],
         "integrity": connection.execute("PRAGMA integrity_check").fetchone()[0],
+        "scope": [
+            dict(row)
+            for row in connection.execute(
+                "SELECT organization_id,scope_status,COUNT(*) AS candidates FROM processing_state "
+                "GROUP BY organization_id,scope_status"
+            )
+        ],
     }
 
 

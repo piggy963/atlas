@@ -40,7 +40,8 @@ class Source(StrictModel):
     next_selector: str | None = None
     max_pages: int = Field(default=10, ge=1, le=100)
     min_records: int = Field(default=1, ge=1)
-    request_delay: float = Field(default=1.5, ge=1)
+    request_delay: float = Field(default=3, ge=1)
+    cache_hours: float = Field(default=24, ge=0)
     timeout: float = Field(default=25, ge=1, le=120)
     refresh_days: int = Field(default=30, ge=1)
 

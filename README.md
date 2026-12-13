@@ -31,7 +31,7 @@ Replay a saved UTF-8 page, using its original capture time:
 
 Synthetic parser fixtures live in [tests/fixtures](tests/fixtures). Replaying the lab fixture with the production configuration correctly reports a partial run: two synthetic rows are below the configured ten-record minimum. Fixtures are not a reference dataset of real labs.
 
-For live collection, review the source's access conditions and update `access_reviewed = true` in [config/sources.toml](config/sources.toml), then run:
+The Genetics sources are enabled for the requested local prototype collection. Run:
 
 ```bash
 .venv/bin/atlas discover labs --source cambridge-genetics-labs
@@ -40,11 +40,11 @@ For live collection, review the source's access conditions and update `access_re
 
 The fetcher checks robots rules, restricts directory requests and redirects to configured HTTPS hosts, throttles requests, retries transient failures, and caches response bodies by hash. It never follows lab/profile links during directory discovery. External and staging-domain links are retained as candidate evidence for review. Access review is a configuration prerequisite, not a claim that robots rules alone establish permission or redistribution rights.
 
-Live collection is initially gated pending source access review. Replay runs do not update a source's live-success timestamp. A one-page replay with an unread next page is partial. The CLI exits `0` for success, `2` for partial/blocked/failed collection, and `1` for configuration or local I/O errors. Run reports preserve the reason.
+Live fetching respects the source's enable/access flags and robots policy. Replay runs and reused cache entries do not update a source's live-success timestamp. A one-page replay with an unread next page is partial. The CLI exits `0` for success, `2` for partial/blocked/failed collection, and `1` for configuration or local I/O errors. Run reports preserve the reason.
 
 ## Review identities
 
-Discovery creates candidates, source assertions and review items. It never creates confirmed labs, marks labs inactive, or asserts leadership relationships automatically.
+Discovery creates candidates, source assertions and review items. The separate reconciliation stage creates canonical identities, selects fields and resolves clear leadership relationships. Run `atlas reconcile --organization cambridge-genetics` after collecting both directories. The [processing guide](docs/processing.md) explains the policy, scoped exclusions, persistent aliases, overrides and explicit duplicate merges.
 
 After checking the official sources, confirm an identity:
 
@@ -61,7 +61,7 @@ To associate another source candidate with an existing canonical identity:
 
 Acceptance verifies identity only. It does not confirm current activity, recruitment availability, affiliations, or that a named researcher leads a group. Canonical IDs are assigned once; source-local URL/name keys are only import mappings. Name changes on a stable URL preserve the candidate ID. URL changes and names without URLs can create new candidates and require reviewed linking. No fuzzy matching is enabled.
 
-Repeated unchanged imports do not reopen resolved identity reviews. Changed candidate payloads reopen review while leaving canonical records intact. Re-accepting an existing mapping records an identity reaffirmation and closes that review; it does not overwrite canonical fields. Manual identity decisions survive subsequent collections. General field overrides and reviewed lab–PI linking are future workflows; their storage structures are present.
+Repeated unchanged imports do not reopen resolved identity reviews. Changed payloads can reopen review; reconciliation resolves cases covered by existing identity rules. Re-accepting an existing mapping records an identity reaffirmation without overwriting fields. Manual field corrections use `atlas field-set`; reviewed aliases and exclusions use `atlas rule-add`. These decisions survive subsequent collection and reconciliation.
 
 ## Database and evidence
 
@@ -73,7 +73,7 @@ Versioned SQL migrations use SQLite's standard-library driver and transactions. 
 .venv/bin/atlas export
 ```
 
-The initial public export contains verified lab identities, activity status, and source links only. It deliberately excludes candidates, raw page text, excerpts, internal decisions and local paths. An unreviewed database exports an empty lab list. Export uses atomic file replacement. Institution-sharded exports and richer verified fields remain future work.
+The public export contains accepted lab identities, research titles/descriptions where extracted, activity status, source links and the evidence type behind selected fields. It excludes scoped-out labs, candidates, raw pages, excerpts, internal decisions and local paths. A database without accepted identities exports an empty lab list. Export uses atomic file replacement. Institution-sharded exports remain future work.
 
 ## Tests and checks
 
@@ -87,8 +87,8 @@ Tests use temporary databases and synthetic HTML, with mocked HTTP where needed.
 
 ## Next implementation steps
 
-1. Curate a real Genetics reference dataset and verify roster completeness and access conditions.
-2. Add reviewed lab–PI relationship creation and profile enrichment.
+1. Compare Genetics records against the independently curated reference dataset when available.
+2. Evaluate profile extraction and reconciliation before expanding their evidence policies.
 3. Implement OpenAlex identity resolution and Europe PMC publication enrichment.
 4. Add evidence-backed topic/method extraction and student recruitment collection.
 5. Add Biochemistry and LMB adapters, then expand the institutional scope inventory.
