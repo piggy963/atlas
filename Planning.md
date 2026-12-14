@@ -339,3 +339,5 @@ Future expansion may involve PostgreSQL, dedicated collection workers, additiona
   - Fix: unknown  
 - Maintenance: data change over time, proposed to update every quarter/half year  
   - Fix: automation of data collection for long term, open sourcing for collaboration
+- Scientific classification: keyword matching may be too simplistic, may not extract a one off technique vs a long time focus of the lab
+  - Fix: potentially train a transformer model to extract keywords from publication data

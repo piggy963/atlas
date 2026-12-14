@@ -183,4 +183,8 @@ def merge_entities(connection, old_id, target_id, organization_id, reason):
             method="manual",
             detail={"old_id": old_id, "reason": reason},
         )
+        if kind == "lab":
+            from atlas.summaries import assemble_summary
+
+            assemble_summary(connection, target_id)
     return target_id

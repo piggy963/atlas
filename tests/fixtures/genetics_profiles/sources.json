@@ -1,0 +1,72 @@
+[
+  {
+    "fixture": "hocher.html",
+    "name": "Hocher Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/hocher-group",
+      "observed_at": "2026-12-13T04:53:15.911546+00:00",
+      "content_hash": "acdeebe624fa78fede2ae1a84f480acc453b4896934a6f905133d13a3afce013"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "salje.html",
+    "name": "Salje Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/research-groups/research-groups/salje-group",
+      "observed_at": "2026-12-13T04:52:34.539751+00:00",
+      "content_hash": "5a30989ad43afbb4ddb8f18a65f36f56ef4f48393190da94c48eb51d29323a27"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "sawarkar.html",
+    "name": "Sawarkar Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/research-groups/research-groups/sawarkar-group",
+      "observed_at": "2026-12-13T04:52:43.578866+00:00",
+      "content_hash": "19c22eabb3aeeaea0d7c37431b36a9294a91ed749aaf3cc15b50b499434c0194"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "rostovskaya.html",
+    "name": "Rostovskaya Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/rostovskaya-group",
+      "observed_at": "2026-12-13T04:53:36.020139+00:00",
+      "content_hash": "e36f5b5078881f4d4a4b722a50e71b9fab9d9de391680a0ba491b41ef9c36b86"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "jiggins.html",
+    "name": "Jiggins Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/research-groups/research-groups/jiggins",
+      "observed_at": "2026-12-13T04:52:40.554177+00:00",
+      "content_hash": "5badf8df1ab62a232e4570c6c26acf712c315b62ce08f53258f0a3b54cbf8f88"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "collepardo.html",
+    "name": "Collepardo Group",
+    "source": {
+      "final_url": "https://www.gen.cam.ac.uk/research-groups/research-groups/collepardo-group",
+      "observed_at": "2026-12-13T04:53:56.552120+00:00",
+      "content_hash": "402e63dc281078fb08a125e91719168ee381b0626278f853f69088c8bc3407be"
+    },
+    "preparation": "Main element only; script/style elements removed. Retains original content structure."
+  },
+  {
+    "fixture": "micklem.html",
+    "name": "Micklem Lab",
+    "source": {
+      "final_url": "https://www.micklemlab.org/",
+      "observed_at": "2026-12-14T05:15:50.499038+00:00",
+      "content_hash": "8ff6f96fe92548ce7ac9d573bca9236d47653cd71b517eb96b3c997aa294dec9"
+    },
+    "preparation": "Body element only; preserves preformatted paragraphs and inline links."
+  }
+]

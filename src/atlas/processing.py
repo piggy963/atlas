@@ -8,6 +8,7 @@ import unicodedata
 from atlas.db import new_id, now
 from atlas.discovery import canonical_url
 from atlas.evidence import POLICY_VERSION, add_review, assertion, decide, select_field
+from atlas.summaries import assemble_summary
 
 IDENTITY_REVIEW = "Confirm identity and independent group leadership"
 
@@ -270,6 +271,8 @@ def reconcile(connection: sqlite3.Connection, organization_id: str) -> dict:
             if not eid:
                 continue
             populate_fields(connection, candidate, eid)
+            if candidate["kind"] == "lab":
+                assemble_summary(connection, eid)
             counts["labs" if candidate["kind"] == "lab" else "researchers"] += 1
             if candidate["kind"] == "researcher":
                 excluded = [

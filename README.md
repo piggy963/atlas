@@ -42,6 +42,16 @@ The fetcher checks robots rules, restricts directory requests and redirects to c
 
 Live fetching respects the source's enable/access flags and robots policy. Replay runs and reused cache entries do not update a source's live-success timestamp. A one-page replay with an unread next page is partial. The CLI exits `0` for success, `2` for partial/blocked/failed collection, and `1` for configuration or local I/O errors. Run reports preserve the reason.
 
+## Collect research descriptions
+
+```bash
+.venv/bin/atlas enrich --source cambridge-genetics-labs --limit 33
+.venv/bin/atlas reconcile --organization cambridge-genetics
+.venv/bin/atlas report
+```
+
+Lab enrichment follows relevant public external links with a six-page, two-link-depth budget per lab. It accepts varied research headings and uses local prose selection when headings are absent. Summaries combine distinct source passages with paragraph-level provenance, capped at three paragraphs/6,000 characters per source and 20,000 characters overall. Reports distinguish successful page retrieval from complete lab research information. See the [processing guide](docs/processing.md) for evidence and request policies.
+
 ## Review identities
 
 Discovery creates candidates, source assertions and review items. The separate reconciliation stage creates canonical identities, selects fields and resolves clear leadership relationships. Run `atlas reconcile --organization cambridge-genetics` after collecting both directories. The [processing guide](docs/processing.md) explains the policy, scoped exclusions, persistent aliases, overrides and explicit duplicate merges.
@@ -83,7 +93,7 @@ The public export contains accepted lab identities, research titles/descriptions
 .venv/bin/ruff format --check .
 ```
 
-Tests use temporary databases and synthetic HTML, with mocked HTTP where needed. They cover idempotency, historical replay, incomplete and failed runs, rollback, pagination, identity review, export exclusions, configuration validation, and foreign-key integrity.
+Tests use temporary databases, synthetic HTML and seven cached Genetics/lab profile fixtures, with mocked HTTP where needed. The cached fixtures retain source URLs, observation dates and hashes in their sources.json manifest. They cover idempotency, historical replay, incomplete and failed runs, rollback, pagination, identity review, export exclusions, configuration validation, and foreign-key integrity.
 
 ## Next implementation steps
 

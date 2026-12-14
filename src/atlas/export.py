@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from atlas.db import now
+from atlas.summaries import contact_options, summary_sources
 
 
 def export_verified(connection: sqlite3.Connection, output: Path) -> int:
@@ -27,6 +28,9 @@ def export_verified(connection: sqlite3.Connection, output: Path) -> int:
                 "SELECT a.field,f.final_url AS source_url,a.observed_at "
                 "FROM assertions a JOIN fetches f ON f.id=a.fetch_id "
                 "WHERE a.entity_id=? AND a.review_status='verified' AND a.evidence_type='source' "
+                "AND (a.field<>'summary_passage' OR EXISTS "
+                "(SELECT 1 FROM summary_passages p "
+                "WHERE p.assertion_id=a.id AND p.lab_id=a.entity_id)) "
                 "ORDER BY a.field,a.observed_at",
                 (lab["id"],),
             )
@@ -39,6 +43,8 @@ def export_verified(connection: sqlite3.Connection, output: Path) -> int:
                 "active_status": lab["active_status"],
                 "research_title": lab["research_title"],
                 "summary": lab["summary"],
+                "summary_passages": summary_sources(connection, lab["id"]),
+                "contacts": contact_options(connection, lab["id"]),
                 "field_evidence": [
                     dict(row)
                     for row in connection.execute(

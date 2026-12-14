@@ -14,7 +14,7 @@ The Genetics group directory defines provisional department lab scope. People-di
 .venv/bin/atlas reviews
 ```
 
-Enrichment defaults to ten profiles, choosing the least recently checked candidates. Missing URLs and external/staging hosts are skipped. Failures preserve previous fields and open review. Reconciliation runs separately after collection, enrichment, and review-rule changes; no scheduler is installed.
+Enrichment defaults to ten labs/profiles, choosing the least recently checked candidates. Lab enrichment visits up to six content pages per lab, at most two links deep, including external and staging hosts. A lab without a URL uses its confirmed leader’s profile to discover a lab website or a lab-specific research passage. Failures preserve previous fields and open review. Reconciliation remains separate; it assembles canonical summaries from collected passages. No scheduler is installed.
 
 ## Identity and scope rules
 
@@ -60,12 +60,13 @@ The merge retains an old-ID redirect, remaps candidates and rules, carries missi
 | Lab name | Main profile heading explicitly naming a group, lab or laboratory |
 | Provisional display label | Listed leader plus “group”, marked inferred |
 | Researcher name / position | Named people card or identity-matching profile heading |
-| Research description / background | Labelled Research, Research Interests, About or Biography section within main content |
+| Lab research description | Research/Research Interests/Our Research/Research Summary/Research Overview labels, including punctuation and non-heading markup; otherwise bounded research prose with lab context, marked fallback |
+| Researcher background | Labelled About or Biography section on an identity-matching profile |
 | Email | One unambiguous mailbox in a profile contact link or labelled Email passage; shared/hidden addresses ignored |
 | Department membership | In-scope group listing or resolved leadership |
 | Human correction | Explicit value and recorded review reason |
 
-Every selected field points to an assertion with its value, evidence type, rule version, observation date and supporting page/excerpt. Selection priority is manual correction (100), explicit profile (30), directory (20), then inferred display label (10). At equal priority, newer evidence from the same source may update a field. Conflicting equally ranked sources retain the existing value and open review. Empty/failed extraction never erases a field. Observation dates do not establish employment dates. Contact routes retain their own assertions. Methods, recruitment, funding and availability are not inferred from prose.
+Every selected field points to an assertion with its value, evidence type, rule version and observation date. Summary passages each retain their supporting fetch and excerpt. The combined summary is an explicitly derived assembly linking those assertions; it is not attributed to a single page. Selection priority is manual correction (100), explicit profile (30), directory (20), then inferred display label (10). At equal priority, newer evidence from the same source may update a field. Conflicting equally ranked sources retain the existing value and open review. Empty/failed extraction never erases a field. Observation dates do not establish employment dates. Contact routes retain their own assertions. Methods, recruitment, funding and availability are not inferred from prose.
 
 ```bash
 .venv/bin/atlas details ENTITY_UUID
@@ -75,6 +76,20 @@ Every selected field points to an assertion with its value, evidence type, rule 
 
 ## Request policy and validation
 
-The Genetics robots file checked on 13 December 2026 allows the relevant paths and publishes no crawl delay. The client imposes a three-second host interval across commands sharing the cache; robots rules can increase it. Pages and robots policies are cached for 24 hours. Cached pages preserve their original observation times. A 429 stops collection and records a cooldown of at least five minutes, respecting a longer Retry-After; transient server failures have at most three attempts. No external hosts, images or publications are recursively crawled. Use one local writer.
+The Genetics robots file checked on 13 December 2026 allows the relevant paths and publishes no crawl delay. The client imposes a three-second host interval across commands sharing the cache; robots rules can increase it. Pages and robots policies are cached for 24 hours. Cached pages preserve their original observation times. A 429 stops requests to that host and records a cooldown of at least five minutes, respecting a longer Retry-After; transient server failures have at most three attempts. Directory discovery remains host-restricted. Lab enrichment accepts public HTTP/HTTPS destinations and redirects, checks public DNS addresses, and prioritises explicit lab website links followed by research/projects/about links. Social media, publication databases, downloads and unrelated navigation are filtered out. Host cooldowns do not prevent collection from other hosts. Use one local writer.
 
-Synthetic tests exercise repeated processing, durable aliases, scope exclusions, ambiguous names, overrides, conflicts, leadership changes, profile extraction, merges, failures, caching, rate limits and redirects. Live collection demonstrates execution on current pages. Accuracy evaluation awaits the independently curated reference set; expected answers must not be generated from these outputs. Useful reference fields include reference ID, official lab name, research title, leaders/aliases, source URLs, department inclusion and expected relationships. Keep the six excluded people as negative cases.
+Synthetic tests exercise repeated processing, durable aliases, scope exclusions, ambiguous names, overrides, conflicts, leadership changes, profile extraction, merges, failures, caching, rate limits and redirects. Live collection demonstrates execution on current pages. The independent Genetics reference workbook is evaluated using `scripts/evaluate_genetics_reference.py`; its expected answers are never populated from collector outputs. Useful reference fields include reference ID, official lab name, research title, leaders/aliases, source URLs, department inclusion and expected relationships. Keep the six excluded people as negative cases.
+
+## Description limits, provenance and completeness
+
+Each source contributes at most three paragraphs or 6,000 characters, whichever comes first, with sentence-boundary truncation where possible. Related list items form one paragraph block. The combined summary is capped at 20,000 characters. Exact and near-duplicate passages are suppressed; additional sources contribute only distinct text. Extraction quotes source text and uses local heuristics, with no model API.
+
+`description_observations` retains per-fetch paragraphs and extraction methods. Reconciliation chooses the latest nonempty observation for each source, preserving source order and older content on failed/empty extraction, then rebuilds `summary_passages` and the summary string. Existing selected summaries are retained as legacy source observations. Manual summary overrides take precedence. Repeating a run does not append repeated paragraphs.
+
+Use `atlas enrich --source cambridge-genetics-labs --candidate CANDIDATE_UUID` to recheck one lab without recrawling the roster.
+
+`atlas enrich` reports pages fetched separately from labs with extracted description and title evidence. It returns exit code 2 for incomplete labs. `atlas report` includes canonical `lab_completeness`, including missing fields and collection reasons. Fallback-assisted completion is identified separately. A name or email alone does not count as successful lab enrichment.
+
+`atlas details ENTITY_UUID` returns an object containing `fields`, `summary_passages` and `contacts`. Exports include paragraph source URLs, extraction method and observation time. Contacts prefer collected email for the lab or confirmed leader; otherwise they expose the existing main website as `kind: website`. The stored main website is unchanged.
+
+Reviewed description observations can be excluded through an audited `exclude_description` processing decision referencing their fetch and parser version. Raw observations remain available; excluded passages are not assembled.

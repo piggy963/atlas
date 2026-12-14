@@ -15,6 +15,7 @@ The database separates observations from canonical entities. A candidate is a so
 | Classification | terms, term_aliases, lab_terms | Facets, synonyms, ontology mappings, and method attribution |
 | Recruitment | programmes, opportunities, programme_participation, recruitment_policies | Student pathways and dated openings |
 | Human review | review_items | Identity ambiguities and recorded resolutions |
+| Description collection | description_observations, summary_passages, lab_enrichment_checks | Per-fetch passages, selected paragraph provenance and field completeness outcomes |
 | Processing | processing_rules, processing_decisions, processing_state, entity_fields, profile_checks | Durable human rules, decision origin, department scope, selected field evidence and profile checks |
 
 ## Evidence rules
@@ -43,3 +44,5 @@ The source's latest configuration is stored in `sources.config_json`; each run s
 The database, cache and exports are local and gitignored. Back up the SQLite database together with its cache if you need replayable provenance. Raw bodies and internal review reasons do not belong in public exports. Upstream content and ontology reuse conditions need assessment before redistributing richer data; the software's eventual licence does not license upstream material.
 
 Publication enrichment, classification, recruitment extraction, and institution-sharded releases have storage structures but no collection implementation yet.
+
+Migration 003 adds description observations, summary passage provenance and lab enrichment checks. Summary observations are immutable; selected passage order is rebuilt during reconciliation. Composite summary assertions reference their constituent assertions rather than claiming a single source page.

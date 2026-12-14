@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 from atlas.config import Source
 from atlas.db import new_id, now
+from atlas.descriptions import extract_description, principal
 from atlas.evidence import add_review
 from atlas.fetch import AccessBlocked, Fetcher
 from atlas.processing import normalize_name
@@ -32,9 +33,12 @@ def section_text(heading) -> str:
 def parse_profile(html: str, kind: str, expected_name: str) -> dict[str, tuple[str, str]]:
     soup = BeautifulSoup(html, "html.parser")
     main = soup.select_one("main")
-    if not main or not main.select_one("h1"):
+    if kind == "lab":
+        main = principal(html)
+    if kind != "lab" and (not main or not main.select_one("h1")):
         raise ValueError("Profile has no identifiable main heading")
-    heading = main.select_one("h1").get_text(" ", strip=True)
+    title = main.select_one("h1")
+    heading = title.get_text(" ", strip=True) if title else ""
     facts = {}
     if kind == "researcher":
         if normalize_name(heading) != normalize_name(expected_name):
@@ -73,18 +77,35 @@ def parse_profile(html: str, kind: str, expected_name: str) -> dict[str, tuple[s
     if len(emails) == 1:
         email = next(iter(emails))
         facts["contact_email"] = (email, emails[email])
+    if kind == "lab":
+        facts.pop("research_description", None)
+        paragraphs, _ = extract_description(html, trusted=True)
+        if paragraphs:
+            text = "\n\n".join(paragraphs)
+            facts["research_description"] = (text, text)
     if not facts:
         raise ValueError("Profile contains no supported evidence fields")
     return facts
 
 
 def enrich_profiles(
-    connection: sqlite3.Connection, source: Source, cache: Path, limit: int = 10
+    connection: sqlite3.Connection,
+    source: Source,
+    cache: Path,
+    limit: int = 10,
+    *,
+    candidate_id: str | None = None,
 ) -> dict:
     if not 1 <= limit <= 100:
         raise ValueError("Profile limit must be between 1 and 100")
     if not source.enabled or not source.access_reviewed:
         raise ValueError("Source is not enabled for live collection")
+    if source.kind == "labs":
+        from atlas.lab_collection import enrich_labs
+
+        return enrich_labs(connection, source, cache, limit, candidate_id=candidate_id)
+    if candidate_id:
+        raise ValueError("Targeted enrichment currently supports labs only")
     candidates = connection.execute(
         "SELECT c.* FROM candidates c LEFT JOIN profile_checks p ON p.candidate_id=c.id "
         "WHERE c.source_id=? ORDER BY COALESCE(p.checked_at,''),c.id",

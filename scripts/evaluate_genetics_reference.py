@@ -349,6 +349,21 @@ def evaluate(reference, database, output):
                 "WHERE ef.entity_id=? AND ef.field='summary'",
                 (lab["id"],),
             ).fetchone()
+            source_urls = [selected[0]] if selected and selected[0] else []
+            if con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='summary_passages'"
+            ).fetchone():
+                source_urls.extend(
+                    row[0]
+                    for row in con.execute(
+                        "SELECT DISTINCT f.final_url FROM summary_passages p "
+                        "JOIN assertions a ON a.id=p.assertion_id "
+                        "JOIN fetches f ON f.id=a.fetch_id "
+                        "JOIN entity_fields ef ON ef.entity_id=p.lab_id AND ef.field='summary' "
+                        "WHERE p.lab_id=? AND ef.priority<100 ORDER BY f.final_url",
+                        (lab["id"],),
+                    )
+                )
             field(
                 "lab",
                 ref,
@@ -358,7 +373,7 @@ def evaluate(reference, database, output):
                 lab["summary"],
                 status,
                 f"Text similarity {similarity:.3f}; "
-                f"selected source {selected[0] if selected else 'none'}. "
+                f"selected sources {', '.join(dict.fromkeys(source_urls)) or 'none'}. "
                 "Semantic accuracy is not automatically scored.",
             )
         related_ids = [lab["id"]] + [

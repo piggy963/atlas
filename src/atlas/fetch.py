@@ -1,8 +1,10 @@
 """Bounded, host-restricted fetching with a content-addressed response cache."""
 
 import hashlib
+import ipaddress
 import json
 import os
+import socket
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,7 +22,10 @@ USER_AGENT = "AtlasLabFinder/0.1 (academic directory prototype)"
 
 
 class AccessBlocked(RuntimeError):
-    pass
+    def __init__(self, message, *, host=None, host_wide=False):
+        super().__init__(message)
+        self.host = host
+        self.host_wide = host_wide
 
 
 @dataclass
@@ -46,8 +51,9 @@ def cache_page(cache: Path, body: bytes) -> tuple[str, str]:
 
 
 class Fetcher:
-    def __init__(self, source: Source, cache: Path):
+    def __init__(self, source: Source, cache: Path, *, external=False):
         self.source = source
+        self.external = external
         self.cache = cache
         self.client = httpx.Client(
             timeout=source.timeout,
@@ -57,6 +63,7 @@ class Fetcher:
         self.last_request = 0.0
         self.robots: dict[str, RobotFileParser] = {}
         self.interval = source.request_delay
+        self.intervals = {}
         cache.mkdir(parents=True, exist_ok=True)
 
     def _path(self, category: str, key: str) -> Path:
@@ -81,6 +88,24 @@ class Fetcher:
 
     def check_url(self, url: str) -> None:
         parsed = urlsplit(url)
+        if self.external:
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.port not in (None, 80, 443)
+            ):
+                raise AccessBlocked(f"Unsupported public URL: {url}")
+            try:
+                addresses = socket.getaddrinfo(parsed.hostname, parsed.port or 443)
+            except OSError as error:
+                raise AccessBlocked(f"Cannot resolve public host: {parsed.hostname}") from error
+            if not addresses or any(
+                not ipaddress.ip_address(address[4][0]).is_global for address in addresses
+            ):
+                raise AccessBlocked(f"Non-public destination: {parsed.hostname}")
+            return
         if (
             parsed.scheme != "https"
             or parsed.hostname not in self.source.allowed_hosts
@@ -97,9 +122,14 @@ class Fetcher:
             state = self._load(state_path)
             wait = max(0, state.get("next_request_at", 0) - time.time())
             if wait > 30:
-                raise AccessBlocked("Host is cooling down; try a later run")
+                raise AccessBlocked(
+                    "Host is cooling down; try a later run",
+                    host=urlsplit(url).hostname,
+                    host_wide=True,
+                )
             time.sleep(wait)
-            self._save(state_path, {"next_request_at": time.time() + self.interval})
+            interval = self.intervals.get(urlsplit(url).hostname, self.source.request_delay)
+            self._save(state_path, {"next_request_at": time.time() + interval})
             self.last_request = time.monotonic()
             try:
                 response = self.client.get(url)
@@ -120,10 +150,12 @@ class Fetcher:
                     delay = 2**attempt
             if response.status_code == 429:
                 delay = max(delay, 300)
-            self._save(state_path, {"next_request_at": time.time() + max(delay, self.interval)})
+            self._save(state_path, {"next_request_at": time.time() + max(delay, interval)})
             if response.status_code == 429 or delay > 30:
                 raise AccessBlocked(
-                    "Server requested a pause; host cooldown recorded for later runs"
+                    "Server requested a pause; host cooldown recorded for later runs",
+                    host=urlsplit(url).hostname,
+                    host_wide=True,
                 )
             if attempt == 2:
                 return response
@@ -139,7 +171,14 @@ class Fetcher:
             if cached.get("expires_at", 0) > time.time():
                 lines = cached["lines"]
             else:
-                response = self.request(origin + "/robots.txt")
+                robots_url = origin + "/robots.txt"
+                for _ in range(6):
+                    response = self.request(robots_url)
+                    if not response.is_redirect:
+                        break
+                    robots_url = str(response.url.join(response.headers["location"]))
+                else:
+                    raise AccessBlocked("Robots redirect limit exceeded")
                 if response.status_code == 404:
                     lines = ["User-agent: *", "Disallow:"]
                 elif response.status_code == 200 and "<html" not in response.text.lower():
@@ -161,7 +200,8 @@ class Fetcher:
         wait = max(delay or 0, interval, self.source.request_delay)
         if wait > 30:
             raise AccessBlocked("robots policy requires a longer collection interval")
-        self.interval = max(self.interval, wait)
+        self.interval = wait
+        self.intervals[parts.hostname] = wait
         # request() enforces this interval across fetcher instances and runs.
         state_path = self._path("host", str(parts.hostname))
         state = self._load(state_path)
@@ -181,6 +221,7 @@ class Fetcher:
         if index.get("expires_at", 0) > time.time():
             body_path = Path(index["cache_path"])
             if body_path.exists():
+                self.check_url(index["final_url"])
                 body = body_path.read_bytes()
                 if hashlib.sha256(body).hexdigest() == index["content_hash"]:
                     return Page(

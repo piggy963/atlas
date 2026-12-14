@@ -90,6 +90,8 @@ def sync_registry(connection: sqlite3.Connection, registry: Registry) -> None:
 
 
 def report(connection: sqlite3.Connection) -> dict:
+    from atlas.summaries import completeness
+
     counts = {}
     for table in (
         "organizations",
@@ -104,6 +106,7 @@ def report(connection: sqlite3.Connection) -> dict:
     ):
         counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     return {
+        "lab_completeness": completeness(connection),
         "counts": counts,
         "open_reviews": connection.execute(
             "SELECT COUNT(*) FROM review_items WHERE status='open'"

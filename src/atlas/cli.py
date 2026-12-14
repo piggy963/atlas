@@ -63,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     enrich.add_argument("--source", required=True)
     enrich.add_argument("--limit", type=int, default=10)
     enrich.add_argument("--cache", type=Path, default=Path("data/cache"))
+    enrich.add_argument("--candidate", help="Recheck one lab candidate within the selected source")
     rules = commands.add_parser("rules", help="List persistent manual rules")
     rules.add_argument("--organization", required=True)
     rule = commands.add_parser("rule-add", help="Remember a scoped alias or exclusion")
@@ -175,9 +176,11 @@ def main(argv: list[str] | None = None) -> int:
             if source is None:
                 raise ValueError("Unknown source")
             sync_registry(connection, registry)
-            result = enrich_profiles(connection, source, args.cache, args.limit)
+            result = enrich_profiles(
+                connection, source, args.cache, args.limit, candidate_id=args.candidate
+            )
             print(json.dumps(result, indent=2))
-            return 2 if result["failed"] else 0
+            return 2 if result["failed"] or result.get("incomplete") else 0
         elif args.command == "rules":
             print(
                 json.dumps(
@@ -233,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps([dict(row) for row in rows], indent=2))
         elif args.command == "details":
+            from atlas.summaries import contact_options, summary_sources
+
             rows = connection.execute(
                 "SELECT ef.field,a.value_json,a.evidence_type,a.rule_version,a.observed_at,"
                 "f.final_url AS source_url,ef.priority FROM entity_fields ef "
@@ -240,7 +245,16 @@ def main(argv: list[str] | None = None) -> int:
                 "WHERE ef.entity_id=? ORDER BY ef.field",
                 (args.entity_id,),
             )
-            print(json.dumps([dict(row) for row in rows], indent=2))
+            print(
+                json.dumps(
+                    {
+                        "fields": [dict(row) for row in rows],
+                        "summary_passages": summary_sources(connection, args.entity_id),
+                        "contacts": contact_options(connection, args.entity_id),
+                    },
+                    indent=2,
+                )
+            )
         return 0
     except (ValueError, OSError, sqlite3.Error) as error:
         logging.error("%s", error)
