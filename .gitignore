@@ -11,3 +11,5 @@ data/exports/
 data/backups/
 build/
 dist/
+.env.example
+
