@@ -336,8 +336,19 @@ Future expansion may involve PostgreSQL, dedicated collection workers, additiona
 # Potential issues
 
 - Webscraping: institutional data sources may not allow webscraping for data collection  
-  - Fix: unknown  
+  - Fix: unknown, acknowledge limitation?
+- Manual review necessary for ambiguous cases, e.g. Prof. 'Ash' vs 'Ashraf' are the same person with different names used at different places
+  - Fix: potentially hook into LLM api, but will cost us. analyse scope after collection logic is finalised
+  - add option for manual review, hardcode human decisions e.g. 'Ash' and 'Ashraf' ARE the same person
 - Maintenance: data change over time, proposed to update every quarter/half year  
   - Fix: automation of data collection for long term, open sourcing for collaboration
 - Scientific classification: keyword matching may be too simplistic, may not extract a one off technique vs a long time focus of the lab
   - Fix: potentially train a transformer model to extract keywords from publication data
+
+
+# Current TODO
+- collection engine specifically only accepts only HTML parsing for now
+  - add support for json/api formats
+- possible generalisation to genetics page strcuture
+  - test with biochem and LMB, expand to another institution later on
+- 

@@ -1,0 +1,157 @@
+{
+  "organization_id": "mrc-lmb",
+  "labs": [
+    {
+      "name": "Matteo Allegretti group",
+      "url": "https://mrclmb.ac.uk/research-leaders/matteo-allegretti/",
+      "fields": {
+        "summary": "nuclear"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Ivana Bukvin group",
+      "url": "https://mrclmb.ac.uk/research-leaders/ivana-bukvin/",
+      "fields": {
+        "summary": "protein folding"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Radu Aricescu group",
+      "url": "https://mrclmb.ac.uk/research-leaders/radu-aricescu/",
+      "fields": {
+        "summary": "Neuronal circuits"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Anne Bertolotti group",
+      "url": "https://mrclmb.ac.uk/research-leaders/anne-bertolotti/",
+      "fields": {
+        "summary": "survive challenges"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Joergen Kornfeld group",
+      "url": "https://mrclmb.ac.uk/research-leaders/joergen-kornfeld/",
+      "fields": {
+        "summary": "learned behaviours"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Roni Levin Konigsberg group",
+      "url": "https://mrclmb.ac.uk/research-leaders/roni-levin-konigsberg/",
+      "fields": {
+        "summary": "phagocytes"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Jan Löwe group",
+      "url": "https://mrclmb.ac.uk/research-leaders/jan-lowe/",
+      "fields": {
+        "summary": "molecular machines"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Marta Shahbazi group",
+      "url": "https://mrclmb.ac.uk/research-leaders/marta-shahbazi/",
+      "fields": {
+        "summary": "Embryo development"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Ana Tufegdžić Vidaković group",
+      "url": "https://mrclmb.ac.uk/research-leaders/ana-tufegdzic-vidakovic/",
+      "fields": {
+        "summary": "RNA polymerase II"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Suyang Zhang group",
+      "url": "https://mrclmb.ac.uk/research-leaders/suyang-zhang/",
+      "fields": {
+        "summary": "alternative splicing"
+      },
+      "contains": [
+        "summary"
+      ]
+    }
+  ],
+  "researchers": [
+    {
+      "name": "Matteo Allegretti",
+      "url": "https://mrclmb.ac.uk/research-leaders/matteo-allegretti/",
+      "fields": {}
+    },
+    {
+      "name": "Ivana Bukvin",
+      "url": "https://mrclmb.ac.uk/research-leaders/ivana-bukvin/",
+      "fields": {}
+    },
+    {
+      "name": "Radu Aricescu",
+      "url": "https://mrclmb.ac.uk/research-leaders/radu-aricescu/",
+      "fields": {}
+    },
+    {
+      "name": "Anne Bertolotti",
+      "url": "https://mrclmb.ac.uk/research-leaders/anne-bertolotti/",
+      "fields": {}
+    },
+    {
+      "name": "Joergen Kornfeld",
+      "url": "https://mrclmb.ac.uk/research-leaders/joergen-kornfeld/",
+      "fields": {}
+    },
+    {
+      "name": "Roni Levin Konigsberg",
+      "url": "https://mrclmb.ac.uk/research-leaders/roni-levin-konigsberg/",
+      "fields": {}
+    },
+    {
+      "name": "Jan Löwe",
+      "url": "https://mrclmb.ac.uk/research-leaders/jan-lowe/",
+      "fields": {}
+    },
+    {
+      "name": "Marta Shahbazi",
+      "url": "https://mrclmb.ac.uk/research-leaders/marta-shahbazi/",
+      "fields": {}
+    },
+    {
+      "name": "Ana Tufegdžić Vidaković",
+      "url": "https://mrclmb.ac.uk/research-leaders/ana-tufegdzic-vidakovic/",
+      "fields": {}
+    },
+    {
+      "name": "Suyang Zhang",
+      "url": "https://mrclmb.ac.uk/research-leaders/suyang-zhang/",
+      "fields": {}
+    }
+  ]
+}

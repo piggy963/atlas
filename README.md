@@ -15,6 +15,23 @@ python3 -m venv .venv
 
 `init` applies ordered SQL migrations, registers institutions and sources, and seeds the starter vocabulary. It can be rerun safely. The local SQLite database is `data/atlas.sqlite`; database files and response caches are gitignored. Use `atlas --db PATH ...` for a separate database. Global flags precede the subcommand.
 
+## Institution configurations
+
+The reviewed multi-institution registry is [config/institutions.toml](config/institutions.toml). It includes the legacy Genetics registry plus version-two [Biochemistry](config/institutions/biochemistry.toml) and [LMB](config/institutions/lmb.toml) definitions. The default registry remains Genetics-only for compatibility.
+
+```bash
+.venv/bin/atlas --config config/institutions.toml config validate
+.venv/bin/atlas --config config/institutions.toml source inspect \
+  --source mrc-lmb-leaders --html tests/fixtures/institutions/lmb-directory.html
+.venv/bin/atlas --config config/institutions.toml collect --organization mrc-lmb
+.venv/bin/atlas report --organization mrc-lmb
+.venv/bin/atlas export --organization mrc-lmb --output data/exports/lmb.json
+```
+
+Validation and directory inspection never open or migrate a database. `collect` performs directory discovery, initial reconciliation, bounded enrichment, final reconciliation and a scoped report. It returns exit code 2 when collection or completeness remains partial. Use `--include-children` to explicitly collect/report/export configured child units; organisational parenthood does not itself establish a person's or lab's membership.
+
+Routine static HTML institutions are configured with selectors and explicit field meanings; the core engine has no institution-domain branches. JSON/API and JavaScript-rendered directories are not supported. See the [processing guide](docs/processing.md#adding-an-institution) for onboarding and compatibility details.
+
 ## Discover candidates
 
 The two configured sources are the Genetics research-group table and filtered group-leader people directory. Parsers were developed against the public markup inspected on 9 December 2026. The people filter's classification value `14` is labelled Group Leaders in the directory; current roster completeness still needs evaluation.
@@ -93,12 +110,12 @@ The public export contains accepted lab identities, research titles/descriptions
 .venv/bin/ruff format --check .
 ```
 
-Tests use temporary databases, synthetic HTML and seven cached Genetics/lab profile fixtures, with mocked HTTP where needed. The cached fixtures retain source URLs, observation dates and hashes in their sources.json manifest. They cover idempotency, historical replay, incomplete and failed runs, rollback, pagination, identity review, export exclusions, configuration validation, and foreign-key integrity.
+Tests use temporary databases, synthetic layouts, seven cached Genetics/lab profiles and reviewed Biochemistry/LMB directory and profile fixtures, with mocked HTTP where needed. The cached fixtures retain source URLs, observation dates and hashes in their sources.json manifest. They cover idempotency, historical replay, incomplete and failed runs, rollback, pagination, identity review, export exclusions, configuration validation, and foreign-key integrity.
 
 ## Next implementation steps
 
-1. Compare Genetics records against the independently curated reference dataset when available.
-2. Evaluate profile extraction and reconciliation before expanding their evidence policies.
+1. Review scoped coverage and unresolved identity/activity cases for each configured institution.
+2. Expand profile validation beyond the ten reviewed profiles per new institution before claiming full enrichment coverage.
 3. Implement OpenAlex identity resolution and Europe PMC publication enrichment.
 4. Add evidence-backed topic/method extraction and student recruitment collection.
 5. Add Biochemistry and LMB adapters, then expand the institutional scope inventory.

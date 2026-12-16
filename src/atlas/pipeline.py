@@ -1,6 +1,5 @@
 """Transactional candidate ingestion. No automatic canonical merges or retirements."""
 
-import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -8,6 +7,7 @@ from pathlib import Path
 from atlas.config import Source
 from atlas.db import new_id, now
 from atlas.discovery import PARSER_VERSION, Candidate, canonical_url, parse_directory
+from atlas.evidence import snapshot_config
 from atlas.fetch import AccessBlocked, Fetcher, Page, cache_page
 
 
@@ -69,6 +69,11 @@ def ingest(
                 observed_at,
             ),
         )
+    for leader in record.leaders:
+        connection.execute(
+            "INSERT OR IGNORE INTO leadership_observations VALUES (?,?,?,?)",
+            (candidate_id, fetch_id, leader.model_dump_json(), PARSER_VERSION),
+        )
     if not previous or (
         observed_at >= previous["last_seen_at"] and previous["payload_json"] != payload
     ):
@@ -91,6 +96,7 @@ def discover(
     if html_path and not observed_at:
         raise ValueError("Replay requires the original capture time (--observed-at)")
     run_id = new_id()
+    config_hash = snapshot_config(connection, source.model_dump())
     connection.execute(
         "INSERT INTO collection_runs(id,source_id,started_at,status,mode,config_hash,"
         "parser_version) VALUES (?,?,?,'running',?,?,?)",
@@ -99,7 +105,7 @@ def discover(
             source.id,
             now(),
             mode,
-            hashlib.sha256(source.model_dump_json().encode()).hexdigest(),
+            config_hash,
             PARSER_VERSION,
         ),
     )
@@ -107,11 +113,13 @@ def discover(
     issues = []
     status = "success"
     pages = rows = 0
+    accepted = excluded = rejected = 0
     all_live = True
     records: list[tuple[Candidate, str, str]] = []
     visited: set[str] = set()
     seen_keys: set[str] = set()
-    url = source.url
+    pending = list(dict.fromkeys([source.url, *source.pages]))
+    url = pending.pop(0)
     try:
         if not html_path and (not source.enabled or not source.access_reviewed):
             raise AccessBlocked(
@@ -173,12 +181,18 @@ def discover(
                 parsed = parse_directory(page.text, source, page.final_url)
                 pages += 1
                 rows += parsed.rows_seen
+                accepted += parsed.accepted_rows
+                excluded += parsed.excluded_rows
+                rejected += parsed.rejected_rows
                 if not parsed.candidates:
                     raise ValueError(
-                        "Directory yielded zero records; selector or page requires review"
+                        "Unsupported layout or JavaScript-only directory: "
+                        "zero static records; review selectors/source"
                     )
                 if parsed.rejected_rows:
                     issues.append(f"{parsed.rejected_rows} unparsed rows at {url}")
+                if parsed.issues:
+                    issues.append(f"Record mapping problems at {url}: {json.dumps(parsed.issues)}")
                 new_keys = {r.source_key for r in parsed.candidates} - seen_keys
                 if not new_keys:
                     raise ValueError("Pagination returned no new identities")
@@ -191,16 +205,26 @@ def discover(
                     records.append((record, fetch_id, page.observed_at))
                 seen_keys.update(page_keys)
                 if not parsed.next_url:
-                    break
+                    if html_path and pending:
+                        issues.append(
+                            "Replay includes one page only; "
+                            "configured static pages were not captured"
+                        )
+                        break
+                    if not pending:
+                        break
+                    url = pending.pop(0)
+                    continue
                 if html_path:
                     issues.append("Replay includes one page only; next page was not captured")
                     break
                 url = parsed.next_url
             else:
-                if parsed.next_url:
+                if parsed.next_url or pending:
                     issues.append("Pagination cap reached before directory completed")
-        if len(records) < source.min_records:
-            issues.append(f"Below configured minimum: {len(records)} < {source.min_records}")
+        observed_count = accepted if source.parser == "html_records" else len(records)
+        if observed_count < source.min_records:
+            issues.append(f"Below configured minimum: {observed_count} < {source.min_records}")
         if issues:
             status = "partial"
     except Exception as error:
@@ -234,6 +258,9 @@ def discover(
         "status": status,
         "pages": pages,
         "rows_seen": rows,
+        "accepted_rows": accepted,
+        "excluded_rows": excluded,
+        "rejected_rows": rejected,
         "candidates": len(records),
         "issues": issues,
     }

@@ -5,12 +5,36 @@ import re
 import sqlite3
 import unicodedata
 
+from atlas.config import Source
 from atlas.db import new_id, now
 from atlas.discovery import canonical_url
 from atlas.evidence import POLICY_VERSION, add_review, assertion, decide, select_field
 from atlas.summaries import assemble_summary
 
 IDENTITY_REVIEW = "Confirm identity and independent group leadership"
+
+
+def source_for(connection, candidate):
+    return Source.model_validate_json(
+        connection.execute(
+            "SELECT config_json FROM sources WHERE id=?", (candidate["source_id"],)
+        ).fetchone()[0]
+    )
+
+
+def identity_url(candidate, source):
+    payload = json.loads(candidate["payload_json"])
+    if payload.get("identity_url"):
+        return payload["identity_url"]
+    from urllib.parse import urlsplit
+
+    if (
+        source.parser != "html_records"
+        and candidate["url"]
+        and urlsplit(candidate["url"]).hostname in source.allowed_hosts
+    ):
+        return candidate["url"]
+    return None
 
 
 def normalize_name(name: str) -> str:
@@ -116,21 +140,35 @@ def mapped_entity(connection, candidate, organization_id):
     target = next(iter(targets)) if targets else None
     method = "manual" if target else "automatic"
     rule = next((r for r in rules if r["action"] == "alias"), None)
-    if not target and candidate["url"]:
+    source = source_for(connection, candidate)
+    authoritative_url = identity_url(candidate, source)
+    if not target and authoritative_url:
         matches = connection.execute(
-            "SELECT DISTINCT m.entity_id,c.url FROM source_entity_mappings m "
+            "SELECT DISTINCT m.entity_id,c.* FROM source_entity_mappings m "
             "JOIN candidates c ON c.id=m.candidate_id JOIN sources s ON s.id=c.source_id "
-            "WHERE c.kind=? AND s.organization_id=?",
-            (candidate["kind"], organization_id),
+            "WHERE c.kind=? AND (?='researcher' OR s.organization_id=?)",
+            (candidate["kind"], candidate["kind"], organization_id),
         ).fetchall()
         targets = {
-            r[0] for r in matches if r[1] and canonical_url(r[1]) == canonical_url(candidate["url"])
+            r["entity_id"]
+            for r in matches
+            if identity_url(r, source_for(connection, r))
+            and canonical_url(identity_url(r, source_for(connection, r)))
+            == canonical_url(authoritative_url)
         }
         if len(targets) > 1:
             add_review(connection, candidate["id"], None, "Ambiguous official profile URL")
             return None
         target = next(iter(targets)) if targets else None
     if not target:
+        possible = connection.execute(
+            "SELECT DISTINCT m.entity_id,c.name FROM candidates c "
+            "JOIN sources s ON s.id=c.source_id JOIN source_entity_mappings m "
+            "ON m.candidate_id=c.id WHERE c.kind=? AND s.organization_id<>?",
+            (candidate["kind"], organization_id),
+        ).fetchall()
+        if any(normalize_name(r["name"]) == normalize_name(candidate["name"]) for r in possible):
+            add_review(connection, candidate["id"], None, "Possible cross-institution duplicate")
         target = new_id()
         connection.execute(
             "INSERT INTO entities VALUES (?,?,?,'verified')", (target, candidate["kind"], now())
@@ -181,7 +219,7 @@ def populate_fields(connection, candidate, entity_id):
             # Directory research titles are not asserted as actual lab names.
             field = {
                 "url": "website",
-                "name": "research_title",
+                "name": "_display_label",
                 "lab_name": "name",
                 "research_description": "summary",
             }.get(field, field)
@@ -191,6 +229,7 @@ def populate_fields(connection, candidate, entity_id):
                 "url": "official_profile",
                 "listed_role": "position",
                 "about": "background",
+                "researcher_name": "name",
             }.get(field, field)
             supported = {"official_profile", "position", "name", "background"}
         if field not in supported:
@@ -228,7 +267,10 @@ def populate_fields(connection, candidate, entity_id):
             candidate_id=candidate["id"],
         )
     if candidate["kind"] == "lab":
-        leader = json.loads(candidate["payload_json"])["fields"].get("listed_leader")
+        payload = json.loads(candidate["payload_json"])
+        leader = payload["fields"].get("listed_leader") or " and ".join(
+            dict.fromkeys(r["name"] for r in payload.get("leaders", []) if r.get("name"))
+        )
         if leader:
             select_field(
                 connection,
@@ -248,7 +290,7 @@ def affiliation(connection, entity_id, org, aid):
     ).fetchone():
         connection.execute(
             "INSERT INTO affiliations(entity_id,organization_id,role,assertion_id) "
-            "VALUES (?,?,'department_group',?)",
+            "VALUES (?,?,'member',?)",
             (entity_id, org, aid),
         )
 
@@ -334,12 +376,17 @@ def reconcile(connection: sqlite3.Connection, organization_id: str) -> dict:
                 )
                 counts["excluded"] += 1
                 continue
+            source = source_for(connection, lab)
+            if source.effective_authority not in ("lab_directory", "group_leaders"):
+                set_scope(connection, lab["id"], organization_id, "unresolved")
+                add_review(connection, lab["id"], lid, "Source does not establish lab membership")
+                counts["unresolved"] += 1
+                continue
             payload = json.loads(lab["payload_json"])
-            leader = payload["fields"].get("listed_leader", "")
             aid = assertion(
                 connection,
                 lid,
-                "department_lab",
+                "organization_membership",
                 organization_id,
                 fetch_id=lab["latest_fetch_id"],
                 excerpt=payload["excerpt"],
@@ -348,64 +395,103 @@ def reconcile(connection: sqlite3.Connection, organization_id: str) -> dict:
             affiliation(connection, lid, organization_id, aid)
             set_scope(connection, lab["id"], organization_id, "included")
             resolve_reviews(connection, lab["id"], [IDENTITY_REVIEW])
-            alias_rules = [
-                r
-                for r in rules_for(connection, organization_id, "researcher", leader)
-                if r["action"] == "alias"
-            ]
-            targets = {r["target_entity_id"] for r in alias_rules}
-            matches = [
-                (p, eid, exc)
-                for p, eid, exc in people
-                if (
-                    eid in targets
-                    if targets
-                    else normalize_name(p["name"]) == normalize_name(leader)
-                )
-            ]
-            # A name match is usable only when it is unique within the source's unit.
-            ids = {eid for _, eid, _ in matches}
-            reason = "Resolve listed leader identity"
-            if len(ids) != 1 or any(exc for _, _, exc in matches):
-                add_review(connection, lab["id"], lid, reason)
-                counts["unresolved"] += 1
-                continue
-            person, rid, _ = matches[0]
-            evidence_id = assertion(
-                connection,
-                lid,
-                "leader",
-                rid,
-                fetch_id=lab["latest_fetch_id"],
-                excerpt=payload["excerpt"],
-                observed_at=lab["last_seen_at"],
-            )
-            existing = connection.execute(
-                "SELECT researcher_id FROM lab_leadership WHERE lab_id=?", (lid,)
+            observations = connection.execute(
+                "SELECT reference_json FROM leadership_observations "
+                "WHERE lab_candidate_id=? AND fetch_id=? ORDER BY reference_json",
+                (lab["id"], lab["latest_fetch_id"]),
             ).fetchall()
-            if existing and rid not in {r[0] for r in existing}:
-                add_review(
-                    connection, lab["id"], lid, "Leadership changed; review historical relationship"
+            references = [json.loads(r[0]) for r in observations]
+            if not references:
+                references = payload.get("leaders", []) or [
+                    {"name": payload["fields"].get("listed_leader", "")}
+                ]
+            resolved = []
+            for ref in references:
+                leader = ref.get("name", "")
+                alias_rules = [
+                    r
+                    for r in rules_for(
+                        connection, organization_id, "researcher", leader, ref.get("url")
+                    )
+                    if r["action"] == "alias"
+                ]
+                targets = {r["target_entity_id"] for r in alias_rules}
+                matches = []
+                for person, eid, excluded in people:
+                    if targets:
+                        match = eid in targets
+                    elif ref.get("source_key"):
+                        match = (
+                            person["source_id"] == lab["source_id"]
+                            and person["source_key"] == ref["source_key"]
+                        )
+                    elif ref.get("url"):
+                        official = identity_url(person, source_for(connection, person))
+                        match = bool(
+                            official and canonical_url(official) == canonical_url(ref["url"])
+                        )
+                    else:
+                        match = bool(
+                            leader and normalize_name(person["name"]) == normalize_name(leader)
+                        )
+                    if match:
+                        matches.append((person, eid, excluded))
+                if len({m[1] for m in matches}) != 1 or any(m[2] for m in matches):
+                    add_review(connection, lab["id"], lid, "Resolve listed leader identity")
+                    counts["unresolved"] += 1
+                    break
+                person, rid, _ = matches[0]
+                resolved.append((person, rid, alias_rules, leader))
+            else:
+                ids = {r[1] for r in resolved}
+                existing = {
+                    r[0]
+                    for r in connection.execute(
+                        "SELECT researcher_id FROM lab_leadership "
+                        "WHERE lab_id=? AND valid_until IS NULL",
+                        (lid,),
+                    )
+                }
+                if existing and existing != ids:
+                    add_review(
+                        connection,
+                        lab["id"],
+                        lid,
+                        "Leadership changed; review historical relationship",
+                    )
+                    counts["unresolved"] += 1
+                    continue
+                for person, rid, alias_rules, leader in resolved:
+                    evidence_id = assertion(
+                        connection,
+                        lid,
+                        "leader",
+                        rid,
+                        fetch_id=lab["latest_fetch_id"],
+                        excerpt=payload["excerpt"],
+                        observed_at=lab["last_seen_at"],
+                    )
+                    if rid not in existing:
+                        connection.execute(
+                            "INSERT INTO lab_leadership(lab_id,researcher_id,assertion_id) "
+                            "VALUES (?,?,?)",
+                            (lid, rid, evidence_id),
+                        )
+                        existing.add(rid)
+                    affiliation(connection, rid, organization_id, evidence_id)
+                    set_scope(connection, person["id"], organization_id, "included")
+                    decide(
+                        connection,
+                        organization_id,
+                        "leadership",
+                        candidate_id=lab["id"],
+                        entity_id=lid,
+                        method="manual" if alias_rules else "automatic",
+                        rule_id=alias_rules[0]["id"] if alias_rules else None,
+                        detail={"researcher_id": rid, "listed_leader": leader},
+                    )
+                resolve_reviews(
+                    connection, lab["id"], [IDENTITY_REVIEW, "Resolve listed leader identity"]
                 )
-                counts["unresolved"] += 1
-                continue
-            if not existing:
-                connection.execute(
-                    "INSERT INTO lab_leadership(lab_id,researcher_id,assertion_id) VALUES (?,?,?)",
-                    (lid, rid, evidence_id),
-                )
-            affiliation(connection, rid, organization_id, evidence_id)
-            set_scope(connection, person["id"], organization_id, "included")
-            resolve_reviews(connection, lab["id"], [IDENTITY_REVIEW, reason])
-            decide(
-                connection,
-                organization_id,
-                "leadership",
-                candidate_id=lab["id"],
-                entity_id=lid,
-                method="manual" if alias_rules else "automatic",
-                rule_id=alias_rules[0]["id"] if alias_rules else None,
-                detail={"researcher_id": rid, "listed_leader": leader},
-            )
-            counts["leaderships"] += 1
+                counts["leaderships"] += len(ids)
     return counts

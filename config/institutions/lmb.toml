@@ -1,0 +1,60 @@
+version = 2
+
+[[sources]]
+id = 'mrc-lmb-leaders'
+organization_id = 'mrc-lmb'
+kind = 'labs'
+parser = 'html_records'
+authority = 'group_leaders'
+url = 'https://mrclmb.ac.uk/science/'
+allowed_hosts = ['mrclmb.ac.uk']
+allowed_paths = ['/science/']
+row_selector = 'ul.klug-list-researchleaders > li'
+enabled = true
+access_reviewed = true
+access_notes = 'Project owner requested LMB onboarding. Reviewed static Research Leaders list 2026-12-16. Listings establish provisional groups and leadership, not current activity. Memorial/legacy entries require human activity review. Robots checked at request time; three-second minimum interval.'
+min_records = 40
+max_pages = 1
+
+[sources.profile]
+role = 'researcher'
+content_selector = 'main'
+research_selector = '.klug-researchleader-content'
+identity_selector = 'h1'
+exclude_text_patterns = ['(?i)will join the LMB', '(?i)deeply saddened|tragic death|her death|was on a train']
+review_patterns = ['(?i)will join the LMB', '(?i)deeply saddened|tragic death']
+lab_link_selector = 'a[href]:-soup-contains("Personal Group Site")'
+[sources.profile.field_mappings.research_title]
+selector = 'h2:not(.variant-light)'
+
+[[sources.records]]
+kind = 'lab'
+label_field = 'researcher_name'
+url_field = 'website'
+identity_url_field = 'website'
+[sources.records.fields.researcher_name]
+selector = '.klug-list-researchleaders-name'
+required = true
+[sources.records.fields.website]
+selector = '.klug-list-researchleaders-name'
+attribute = 'href'
+required = true
+[sources.records.fields.research_title]
+selector = '.klug-list-researchleaders-excerpt'
+[sources.records.fields.division]
+selector = '.klug-list-researchleaders-division'
+
+[[sources.records]]
+kind = 'researcher'
+label_field = 'researcher_name'
+url_field = 'official_profile'
+identity_url_field = 'official_profile'
+[sources.records.fields.researcher_name]
+selector = '.klug-list-researchleaders-name'
+required = true
+[sources.records.fields.official_profile]
+selector = '.klug-list-researchleaders-name'
+attribute = 'href'
+required = true
+[sources.records.fields.position]
+value = 'Group leader (official research leaders roster)'

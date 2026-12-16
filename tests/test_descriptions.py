@@ -102,6 +102,7 @@ def test_relevant_links_include_navigation_but_exclude_noise():
       <a href='/papers.pdf'>Research</a><a href='/login'>Research</a>
       <a href='https://other.example/research'>Research</a></main>""",
         "https://lab.example/",
+        role="lab_website",
     )
     assert [(r[0], r[1]) for r in links] == [
         (0, "https://external.example/"),
@@ -169,7 +170,12 @@ def test_append_refresh_deduplicate_preserve_manual_and_failed(
 
 def test_budget_and_field_completeness(connection, lab_source, pi_source, tmp_path, monkeypatch):
     collect_pair(connection, lab_source, pi_source, tmp_path)
-    source = lab_source.model_copy(update={"access_reviewed": True})
+    source = lab_source.model_copy(
+        update={
+            "access_reviewed": True,
+            "profile": lab_source.profile.model_copy(update={"role": "lab_website"}),
+        }
+    )
     visits = []
 
     def fetch(self, url):
@@ -477,7 +483,9 @@ def test_rejecting_selected_description_clears_it_but_keeps_observation(
     monkeypatch.setattr(
         Fetcher,
         "fetch",
-        lambda self, url: fake_page(url, "<h2>Research</h2><p>We study DNA repair.</p>"),
+        lambda self, url: fake_page(
+            url, "<h1>Ada Example Group</h1><h2>Research</h2><p>We study DNA repair.</p>"
+        ),
     )
     enrich_profiles(connection, source, tmp_path / "cache")
     reconcile(connection, ORG)

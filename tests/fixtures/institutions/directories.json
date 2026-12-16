@@ -1,0 +1,30 @@
+[
+  {
+    "site": "biochemistry",
+    "fixture": "biochemistry-directory.html",
+    "source_url": "https://www.bioc.cam.ac.uk/research/faculty",
+    "observed_at": "2026-12-16T05:21:01.191858+00:00",
+    "original_content_hash": "31cb1aced19696760ed0b91d8165f0ba7a7d8f7076f1656555f581f21005302c",
+    "fixture_sha256": "a42dcd44aadc54bc3e812422f772abc8408a34015ff9289b9f32df0675335a16",
+    "reviewed_rows": 40,
+    "accepted_rows": 37,
+    "excluded_labels": [
+      "Honorary Professors",
+      "Facility Managers",
+      "Emeritus faculty"
+    ],
+    "preparation": "Complete reviewed listing subsection; scripts, images and template comments removed. Structural field selectors retained."
+  },
+  {
+    "site": "lmb",
+    "fixture": "lmb-directory.html",
+    "source_url": "https://mrclmb.ac.uk/science/",
+    "observed_at": "2026-12-16T05:18:51.554630+00:00",
+    "original_content_hash": "6c6cf552cdf2878f46e427a6588d005a42f15f2a990a0306d43bd631d86d3b85",
+    "fixture_sha256": "44858a6504be0759e4ef877d64520d516358eeab0abf915601474c6c2e1e07a0",
+    "reviewed_rows": 54,
+    "accepted_rows": 54,
+    "excluded_labels": [],
+    "preparation": "Complete reviewed listing subsection; scripts, images and template comments removed. Structural field selectors retained."
+  }
+]

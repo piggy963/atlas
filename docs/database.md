@@ -16,6 +16,7 @@ The database separates observations from canonical entities. A candidate is a so
 | Recruitment | programmes, opportunities, programme_participation, recruitment_policies | Student pathways and dated openings |
 | Human review | review_items | Identity ambiguities and recorded resolutions |
 | Description collection | description_observations, summary_passages, lab_enrichment_checks | Per-fetch passages, selected paragraph provenance and field completeness outcomes |
+| Institution policies | leadership_observations, configuration_snapshots, decision_configurations | Explicit leader references and immutable configuration provenance for new processing decisions |
 | Processing | processing_rules, processing_decisions, processing_state, entity_fields, profile_checks | Durable human rules, decision origin, department scope, selected field evidence and profile checks |
 
 ## Evidence rules
@@ -46,3 +47,5 @@ The database, cache and exports are local and gitignored. Back up the SQLite dat
 Publication enrichment, classification, recruitment extraction, and institution-sharded releases have storage structures but no collection implementation yet.
 
 Migration 003 adds description observations, summary passage provenance and lab enrichment checks. Summary observations are immutable; selected passage order is rebuilt during reconciliation. Composite summary assertions reference their constituent assertions rather than claiming a single source page.
+
+Migration 004 adds institution-independent leadership references and configuration provenance. Paired records remain separate candidates, distinguished by source key and entity kind. Existing version-one keys, UUIDs, human rules and historical policy labels are preserved. New memberships use the neutral `member` role; historical departmental roles remain as originally recorded.

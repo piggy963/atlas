@@ -7,11 +7,21 @@ import tempfile
 from pathlib import Path
 
 from atlas.db import now
+from atlas.scope import organization_ids, scoped_entities
 from atlas.summaries import contact_options, summary_sources
 
 
-def export_verified(connection: sqlite3.Connection, output: Path) -> int:
+def export_verified(
+    connection: sqlite3.Connection, output: Path, organization=None, include_children=False
+) -> int:
     records = []
+    selected = (
+        scoped_entities(
+            connection, organization_ids(connection, organization, include_children), included=True
+        )
+        if organization
+        else None
+    )
     for lab in connection.execute(
         "SELECT l.* FROM labs l JOIN entities e ON e.id=l.id "
         "WHERE e.review_status='verified' AND NOT EXISTS "
@@ -22,6 +32,8 @@ def export_verified(connection: sqlite3.Connection, output: Path) -> int:
         "ON p.candidate_id=m.candidate_id WHERE m.entity_id=l.id AND p.scope_status='included')) "
         "ORDER BY l.id"
     ):
+        if selected is not None and lab["id"] not in selected:
+            continue
         evidence = [
             dict(row)
             for row in connection.execute(

@@ -57,11 +57,22 @@ def label(text):
     return re.sub(r"[\s:：.!?–—-]+$", "", " ".join(text.split())).strip()
 
 
-def principal(html):
+def principal(html, content_selector=None):
     soup = BeautifulSoup(html, "html.parser")
     for node in soup.select("script,style,nav,footer,header,aside,form,noscript,[hidden]"):
+        if (
+            node.name == "header"
+            and node.select_one("h1")
+            and node.find_parent(["main", "article"])
+        ):
+            continue
         node.decompose()
-    return soup.select_one("main,[role=main],article,#content,.main-content") or soup.body or soup
+    return (
+        (soup.select_one(content_selector) if content_selector else None)
+        or soup.select_one("main,[role=main],article,#content,.main-content")
+        or soup.body
+        or soup
+    )
 
 
 def blocks(root):
@@ -72,6 +83,8 @@ def blocks(root):
             if text:
                 yield "text", text
         elif isinstance(node, Tag):
+            if node.name in ("figure", "figcaption"):
+                continue
             text = node.get_text(" ", strip=True)
             if not text:
                 continue
@@ -127,8 +140,8 @@ def duplicate(text, previous):
     return False
 
 
-def extract_description(html, *, trusted=False, identities=()):
-    root = principal(html)
+def extract_description(html, *, trusted=False, identities=(), profile=None, crawl=None):
+    root = principal(html, profile.content_selector if profile else None)
     sequence = list(blocks(root))
     page_text = normalized(root.get_text(" ", strip=True))
     identified = trusted or any(
@@ -138,14 +151,44 @@ def extract_description(html, *, trusted=False, identities=()):
     )
     if not identified:
         return [], "none"
+
+    def limit(values):
+        if profile:
+            values = [
+                v for v in values if not any(re.search(p, v) for p in profile.exclude_text_patterns)
+            ]
+        return bounded(
+            values, crawl.max_paragraphs if crawl else 3, crawl.source_chars if crawl else 6000
+        )
+
+    if profile and profile.research_selector:
+        sections = root.select(profile.research_selector)
+        selected = []
+        for section in sections:
+            for kind, text in blocks(section):
+                if STOP.match(label(text)) or (
+                    profile
+                    and label(text).casefold() in {v.casefold() for v in profile.stop_labels}
+                ):
+                    break
+                if kind in ("paragraph", "text") and len(text) >= 15 and not POINTER.match(text):
+                    selected.append(text)
+        if selected:
+            return limit(selected), "explicit"
     paragraphs = []
     active = False
     for kind, text in sequence:
         heading = label(text)
-        if RESEARCH.fullmatch(heading):
+        if RESEARCH.fullmatch(heading) or (
+            profile and heading.casefold() in {v.casefold() for v in profile.research_labels}
+        ):
             active = True
             continue
-        if active and (STOP.match(heading) or kind == "heading"):
+        if active and (
+            STOP.match(heading)
+            or kind == "heading"
+            or (profile and heading.casefold() in {v.casefold() for v in profile.stop_labels})
+        ):
             active = False
         if (
             active
@@ -155,7 +198,7 @@ def extract_description(html, *, trusted=False, identities=()):
         ):
             paragraphs.append(text)
     if paragraphs:
-        return bounded(paragraphs), "explicit"
+        return limit(paragraphs), "explicit"
     # Fallback only quotes substantial research prose; no generated scientific claims.
     selected = []
     following = False
@@ -186,7 +229,7 @@ def extract_description(html, *, trusted=False, identities=()):
         if SIGNAL.search(text) or GROUP_INTRO.search(text) or (following and kind == "paragraph"):
             selected.append(text)
             following = True
-    return bounded(selected), "fallback" if selected else "none"
+    return limit(selected), "fallback" if selected else "none"
 
 
 def url_key(url):
@@ -194,9 +237,9 @@ def url_key(url):
     return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or "/", p.query, ""))
 
 
-def relevant_links(html, base, *, identities=()):
+def relevant_links(html, base, *, identities=(), role="institutional_group", profile=None):
     """Stable priority: explicit group website, research/projects, then about."""
-    institutional = (urlsplit(base).hostname or "").endswith(".cam.ac.uk")
+    institutional = role != "lab_website"
     root = principal(html) if institutional else BeautifulSoup(html, "html.parser")
     for node in root.select("footer,aside,script,style"):
         node.decompose()
@@ -223,22 +266,37 @@ def relevant_links(html, base, *, identities=()):
         explicit = bool(re.search(r"\b(?:lab|laboratory|group) (?:web\s*site|homepage)\b", text))
         named = any(normalized(v) in text for v in identities if len(normalized(v)) > 4)
         same_host = host == urlsplit(base).hostname
+        if profile and any(p.path.startswith(prefix) for prefix in profile.exclude_paths):
+            continue
+        selected_link = bool(
+            profile and profile.lab_link_selector and a in root.select(profile.lab_link_selector)
+        )
+        if selected_link:
+            explicit = True
         if explicit or named:
             priority = 0
-        elif same_host and (
-            re.fullmatch(r"(?:our )?(?:research|projects?)(?: areas| overview)?", text)
-            or re.search(r"/(?:research|projects?)(?:/|\.|$)", p.path, re.I)
+        elif (
+            same_host
+            and not institutional
+            and (
+                re.fullmatch(r"(?:our )?(?:research|projects?)(?: areas| overview)?", text)
+                or re.search(r"/(?:research|projects?)(?:/|\.|$)", p.path, re.I)
+            )
         ):
             priority = 1
-        elif same_host and (
-            re.fullmatch(r"about(?: us| the lab| the group)?|overview", text)
-            or re.search(r"/(?:about|overview)(?:/|\.|-|$)", p.path, re.I)
+        elif (
+            same_host
+            and not institutional
+            and (
+                re.fullmatch(r"about(?: us| the lab| the group)?|overview", text)
+                or re.search(r"/(?:about|overview)(?:/|\.|-|$)", p.path, re.I)
+            )
         ):
             priority = 2
         else:
             continue
         # A department-wide /research page does not describe a specific lab.
-        if host.endswith(".cam.ac.uk") and p.path.rstrip("/") in (
+        if institutional and p.path.rstrip("/") in (
             "/research",
             "/about",
             "/about-us",

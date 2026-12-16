@@ -14,7 +14,6 @@ import json
 import posixpath
 import re
 import sqlite3
-import unicodedata
 import zipfile
 from collections import Counter
 from datetime import UTC, datetime
@@ -22,6 +21,8 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
+
+from atlas.evaluation import name_key, text_key, url_key
 
 S = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -37,20 +38,6 @@ NEGATIVES = (
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def text_key(value):
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold().replace("&", " and ")
-    return " ".join(re.findall(r"\w+", text))
-
-
-def name_key(value):
-    return "".join(text_key(value).split())
-
-
-def url_key(value):
-    parsed = urlsplit(str(value or "").strip())
-    return ((parsed.hostname or "").removeprefix("www.").lower(), parsed.path.rstrip("/") or "/")
 
 
 def urls(value):

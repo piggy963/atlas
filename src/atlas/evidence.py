@@ -6,7 +6,18 @@ import sqlite3
 
 from atlas.db import new_id, now
 
-POLICY_VERSION = "genetics-evidence-v1"
+POLICY_VERSION = "institution-evidence-v2"
+
+
+def snapshot_config(connection, value):
+    text = json.dumps(value, sort_keys=True, ensure_ascii=False)
+    key = hashlib.sha256(text.encode()).hexdigest()
+    connection.execute(
+        "INSERT OR IGNORE INTO configuration_snapshots VALUES (?,?,?)", (key, text, now())
+    )
+    return key
+
+
 FIELD_COLUMNS = {
     "lab": {
         "name": "name",
@@ -50,7 +61,25 @@ def decide(
     detail=None,
 ):
     detail = detail or {}
-    key = fingerprint(organization_id, action, candidate_id, entity_id, method, rule_id, detail)
+    config = [
+        json.loads(row[0])
+        for row in connection.execute(
+            "SELECT config_json FROM sources WHERE organization_id=? ORDER BY id",
+            (organization_id,),
+        )
+    ]
+    config_hash = snapshot_config(connection, config)
+    key = fingerprint(
+        POLICY_VERSION,
+        config_hash,
+        organization_id,
+        action,
+        candidate_id,
+        entity_id,
+        method,
+        rule_id,
+        detail,
+    )
     connection.execute(
         "INSERT OR IGNORE INTO processing_decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (
@@ -66,6 +95,12 @@ def decide(
             key,
             now(),
         ),
+    )
+    decision = connection.execute(
+        "SELECT id FROM processing_decisions WHERE fingerprint=?", (key,)
+    ).fetchone()
+    connection.execute(
+        "INSERT OR IGNORE INTO decision_configurations VALUES (?,?)", (decision[0], config_hash)
     )
 
 

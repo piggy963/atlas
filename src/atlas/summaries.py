@@ -2,11 +2,22 @@
 
 import json
 
+from atlas.config import Source
 from atlas.descriptions import bounded, clip, duplicate
 from atlas.evidence import assertion
+from atlas.scope import organization_ids, scoped_entities
 
 
 def assemble_summary(connection, lab_id):
+    configs = [
+        Source.model_validate_json(r[0])
+        for r in connection.execute(
+            "SELECT DISTINCT s.config_json FROM sources s JOIN candidates c ON c.source_id=s.id "
+            "JOIN source_entity_mappings m ON m.candidate_id=c.id WHERE m.entity_id=?",
+            (lab_id,),
+        )
+    ]
+    aggregate_limit = min((s.crawl.aggregate_chars for s in configs), default=20000)
     previous = connection.execute(
         "SELECT a.*,ef.priority FROM entity_fields ef JOIN assertions a ON a.id=ef.assertion_id "
         "WHERE ef.entity_id=? AND ef.field='summary'",
@@ -67,7 +78,9 @@ def assemble_summary(connection, lab_id):
             if duplicate(text, [p["text"] for p in passages]):
                 continue
             remaining = (
-                20000 - len("\n\n".join(p["text"] for p in passages)) - (2 if passages else 0)
+                aggregate_limit
+                - len("\n\n".join(p["text"] for p in passages))
+                - (2 if passages else 0)
             )
             if remaining <= 0:
                 break
@@ -145,12 +158,19 @@ def contact_options(connection, lab_id):
     return [{"kind": "website", "value": lab[0]}] if lab and lab[0] else []
 
 
-def completeness(connection):
+def completeness(connection, organization=None, include_children=False):
     results = []
+    selected = (
+        scoped_entities(connection, organization_ids(connection, organization, include_children))
+        if organization
+        else None
+    )
     for lab in connection.execute(
         "SELECT l.* FROM labs l WHERE NOT EXISTS "
         "(SELECT 1 FROM entity_redirects r WHERE r.old_id=l.id) ORDER BY l.name"
     ):
+        if selected is not None and lab["id"] not in selected:
+            continue
         reasons = []
         if not (lab["summary"] or "").strip():
             reasons.append("missing_summary")

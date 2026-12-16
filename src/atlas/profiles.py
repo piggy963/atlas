@@ -1,11 +1,9 @@
 """Bounded profile collection and extraction from explicit page structure."""
 
-import hashlib
 import json
 import re
 import sqlite3
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -13,11 +11,12 @@ from bs4 import BeautifulSoup
 from atlas.config import Source
 from atlas.db import new_id, now
 from atlas.descriptions import extract_description, principal
-from atlas.evidence import add_review
+from atlas.evidence import add_review, snapshot_config
 from atlas.fetch import AccessBlocked, Fetcher
+from atlas.mapping import extract_mapping
 from atlas.processing import normalize_name
 
-PROFILE_VERSION = "profile-v1"
+PROFILE_VERSION = "profile-v2"
 
 
 def section_text(heading) -> str:
@@ -30,14 +29,16 @@ def section_text(heading) -> str:
     return " ".join(chunks)[:6000]
 
 
-def parse_profile(html: str, kind: str, expected_name: str) -> dict[str, tuple[str, str]]:
+def parse_profile(
+    html: str, kind: str, expected_name: str, *, profile=None, base_url=""
+) -> dict[str, tuple[str, str]]:
     soup = BeautifulSoup(html, "html.parser")
-    main = soup.select_one("main")
+    main = principal(html, profile.content_selector) if profile else soup.select_one("main")
     if kind == "lab":
-        main = principal(html)
+        main = principal(html, profile.content_selector if profile else None)
     if kind != "lab" and (not main or not main.select_one("h1")):
         raise ValueError("Profile has no identifiable main heading")
-    title = main.select_one("h1")
+    title = main.select_one(profile.identity_selector if profile else "h1")
     heading = title.get_text(" ", strip=True) if title else ""
     facts = {}
     if kind == "researcher":
@@ -79,10 +80,15 @@ def parse_profile(html: str, kind: str, expected_name: str) -> dict[str, tuple[s
         facts["contact_email"] = (email, emails[email])
     if kind == "lab":
         facts.pop("research_description", None)
-        paragraphs, _ = extract_description(html, trusted=True)
+        paragraphs, _ = extract_description(html, trusted=True, profile=profile)
         if paragraphs:
             text = "\n\n".join(paragraphs)
             facts["research_description"] = (text, text)
+    if profile:
+        for key, mapping in profile.field_mappings.items():
+            value = extract_mapping(main, mapping, base_url)
+            if isinstance(value, str) and value:
+                facts[key] = (value, value)
     if not facts:
         raise ValueError("Profile contains no supported evidence fields")
     return facts
@@ -120,7 +126,7 @@ def enrich_profiles(
             run_id,
             source.id,
             now(),
-            hashlib.sha256(source.model_dump_json().encode()).hexdigest(),
+            snapshot_config(connection, source.model_dump()),
             PROFILE_VERSION,
         ),
     )
@@ -128,10 +134,10 @@ def enrich_profiles(
     result = {"run_id": run_id, "processed": 0, "failed": 0, "skipped": 0, "facts": 0}
     issues = []
     attempted = 0
-    with Fetcher(source, cache) as fetcher:
+    with Fetcher(source, cache, external=True) as fetcher:
         for candidate in candidates:
             url = candidate["url"]
-            if not url or urlsplit(url).hostname not in source.allowed_hosts:
+            if not url:
                 result["skipped"] += 1
                 continue
             if attempted >= limit:
@@ -162,7 +168,13 @@ def enrich_profiles(
                     raise ValueError(
                         f"Profile returned HTTP {page.status_code} / {page.content_type}"
                     )
-                facts = parse_profile(page.text, candidate["kind"], candidate["name"])
+                facts = parse_profile(
+                    page.text,
+                    candidate["kind"],
+                    candidate["name"],
+                    profile=source.profile,
+                    base_url=page.final_url,
+                )
                 with connection:
                     for field, (value, excerpt) in facts.items():
                         exists = connection.execute(

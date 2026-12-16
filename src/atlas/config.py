@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
+import soupsieve
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -21,18 +22,65 @@ class Organization(StrictModel):
     ror_id: str | None = None
 
 
+class FieldMapping(StrictModel):
+    selector: str = ":scope"
+    attribute: str | None = None
+    multiple: bool = False
+    required: bool = False
+    value: str | None = None
+
+
+class RecordMapping(StrictModel):
+    kind: Literal["lab", "researcher"]
+    label_field: str
+    url_field: str | None = None
+    key_field: str | None = None
+    identity_url_field: str | None = None
+    fields: dict[str, FieldMapping]
+
+
+class ProfileConfig(StrictModel):
+    role: Literal["institutional_group", "researcher", "lab_website"] = "institutional_group"
+    content_selector: str | None = None
+    research_selector: str | None = None
+    identity_selector: str = "h1"
+    field_mappings: dict[str, FieldMapping] = Field(default_factory=dict)
+    lab_link_selector: str | None = None
+    research_labels: list[str] = Field(default_factory=list)
+    stop_labels: list[str] = Field(default_factory=list)
+    exclude_paths: list[str] = Field(default_factory=list)
+    lab_site_hosts: list[str] = Field(default_factory=list)
+    exclude_text_patterns: list[str] = Field(default_factory=list)
+    review_patterns: list[str] = Field(default_factory=list)
+
+
+class CrawlConfig(StrictModel):
+    max_pages: int = Field(default=6, ge=1, le=30)
+    max_depth: int = Field(default=2, ge=0, le=5)
+    max_paragraphs: int = Field(default=3, ge=1, le=20)
+    source_chars: int = Field(default=6000, ge=100, le=50000)
+    aggregate_chars: int = Field(default=20000, ge=100, le=100000)
+
+
 class Source(StrictModel):
     id: str
     organization_id: str
     kind: Literal["labs", "pis"]
     url: str
-    parser: Literal["lab_table", "people_cards"]
+    parser: Literal["lab_table", "people_cards", "html_records"]
+    authority: Literal["lab_directory", "group_leaders", "people", "affiliates"] | None = None
+    records: list[RecordMapping] = Field(default_factory=list)
+    profile: ProfileConfig = Field(default_factory=ProfileConfig)
+    crawl: CrawlConfig = Field(default_factory=CrawlConfig)
+    pages: list[str] = Field(default_factory=list)
+    allowed_paths: list[str] = Field(default_factory=lambda: ["/"])
     enabled: bool = False
     access_reviewed: bool = False
     access_notes: str
     allowed_hosts: list[str]
     row_selector: str
-    name_selector: str
+    excluded_row_selector: str | None = None
+    name_selector: str = ""
     header_labels: list[str] = Field(default_factory=list)
     link_selector: str | None = None
     leader_selector: str | None = None
@@ -50,13 +98,69 @@ class Source(StrictModel):
         parsed = urlsplit(self.url)
         if parsed.scheme != "https" or parsed.hostname not in self.allowed_hosts:
             raise ValueError("source URL must use HTTPS and an allowed host")
-        if (self.kind == "labs") != (self.parser == "lab_table"):
+        if self.parser != "html_records" and (self.kind == "labs") != (self.parser == "lab_table"):
             raise ValueError("parser and source kind disagree")
+        if self.parser == "html_records":
+            if not self.records or self.authority is None:
+                raise ValueError("Explicit HTML records require mappings and source authority")
+            for record in self.records:
+                for key in (
+                    record.label_field,
+                    record.url_field,
+                    record.key_field,
+                    record.identity_url_field,
+                ):
+                    if key and key not in record.fields:
+                        raise ValueError(f"Missing mapping for {key}")
+                    if key and record.fields[key].multiple:
+                        raise ValueError("Identity, label and URL fields must be scalar mappings")
+                if record.kind == "lab" and self.authority not in (
+                    "lab_directory",
+                    "group_leaders",
+                ):
+                    raise ValueError("Only authoritative lab/group-leader sources may emit labs")
+        selectors = [
+            self.excluded_row_selector,
+            self.row_selector,
+            self.name_selector,
+            self.link_selector,
+            self.leader_selector,
+            self.role_selector,
+            self.next_selector,
+            self.profile.content_selector,
+            self.profile.research_selector,
+            self.profile.identity_selector,
+            self.profile.lab_link_selector,
+        ]
+        selectors += [field.selector for record in self.records for field in record.fields.values()]
+        selectors += [field.selector for field in self.profile.field_mappings.values()]
+        for selector in filter(None, selectors):
+            try:
+                soupsieve.compile(selector)
+            except soupsieve.SelectorSyntaxError as error:
+                raise ValueError(f"Invalid selector: {error}") from error
+        import re
+
+        for pattern in [*self.profile.exclude_text_patterns, *self.profile.review_patterns]:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                raise ValueError(f"Invalid text pattern: {error}") from error
+        for url in [self.url, *self.pages]:
+            parts = urlsplit(url)
+            if parts.scheme not in ("https", "http") or parts.hostname not in self.allowed_hosts:
+                raise ValueError("Directory page outside reviewed hosts")
+            if not any((parts.path or "/").startswith(prefix) for prefix in self.allowed_paths):
+                raise ValueError("Directory page outside reviewed paths")
         return self
+
+    @property
+    def effective_authority(self):
+        return self.authority or ("lab_directory" if self.parser == "lab_table" else "people")
 
 
 class Registry(StrictModel):
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 1
     organizations: list[Organization]
     sources: list[Source]
 
@@ -86,8 +190,29 @@ class Registry(StrictModel):
 
 
 def load_registry(path: Path) -> Registry:
-    with path.open("rb") as stream:
-        return Registry.model_validate(tomllib.load(stream))
+    def read(file, stack):
+        file = file.resolve()
+        if file in stack:
+            raise ValueError("Configuration include cycle")
+        with file.open("rb") as stream:
+            data = tomllib.load(stream)
+        if set(data) - {"version", "include", "organizations", "sources"}:
+            raise ValueError(f"Unknown registry keys in {file}")
+        if data.get("version", 1) not in (1, 2):
+            raise ValueError(f"Unsupported registry version in {file}")
+        included = data.pop("include", [])
+        if not isinstance(included, list) or not all(isinstance(name, str) for name in included):
+            raise ValueError("Configuration include must be a list of filenames")
+        for name in included:
+            child = read(file.parent / name, stack | {file})
+            data.setdefault("organizations", []).extend(child.get("organizations", []))
+            data.setdefault("sources", []).extend(child.get("sources", []))
+        return data
+
+    try:
+        return Registry.model_validate(read(path, set()))
+    except soupsieve.SelectorSyntaxError as error:
+        raise ValueError(f"Invalid selector: {error}") from error
 
 
 class Term(StrictModel):

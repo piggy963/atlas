@@ -1,0 +1,157 @@
+{
+  "organization_id": "cambridge-biochemistry",
+  "labs": [
+    {
+      "name": "Claudia Bonfio group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/claudia-bonfio",
+      "fields": {
+        "summary": "life first emerged from chemistry"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Susanne Bornelöv group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/susanne-bornelov",
+      "fields": {
+        "summary": "codon usage"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Paul Dupree group",
+      "url": "https://www.bioc.cam.ac.uk/research/dupree",
+      "fields": {
+        "summary": "polysaccharide"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Camilla Godlee group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/camilla-godlee",
+      "fields": {
+        "summary": "virulence proteins"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Laura Machesky group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/laura-machesky",
+      "fields": {
+        "summary": "cancer"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Steve Jackson group",
+      "url": "https://www.bioc.cam.ac.uk/research/jackson-steve",
+      "fields": {
+        "summary": "DNA damage response"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Jeanne Salje group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/jeanne-salje",
+      "fields": {
+        "summary": "Orientia tsutsugamushi"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Ritwick Sawarkar group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/ritwick-sawarkar",
+      "fields": {
+        "summary": "environmental stress"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Katherine Stott group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/katherine-stott",
+      "fields": {
+        "summary": "disordered proteins"
+      },
+      "contains": [
+        "summary"
+      ]
+    },
+    {
+      "name": "Evgeny Zatulovskiy group",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/evgeny-zatulovskiy",
+      "fields": {
+        "summary": "animal cells control their size"
+      },
+      "contains": [
+        "summary"
+      ]
+    }
+  ],
+  "researchers": [
+    {
+      "name": "Claudia Bonfio",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/claudia-bonfio",
+      "fields": {}
+    },
+    {
+      "name": "Susanne Bornelöv",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/susanne-bornelov",
+      "fields": {}
+    },
+    {
+      "name": "Paul Dupree",
+      "url": "https://www.bioc.cam.ac.uk/research/dupree",
+      "fields": {}
+    },
+    {
+      "name": "Camilla Godlee",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/camilla-godlee",
+      "fields": {}
+    },
+    {
+      "name": "Laura Machesky",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/laura-machesky",
+      "fields": {}
+    },
+    {
+      "name": "Steve Jackson",
+      "url": "https://www.bioc.cam.ac.uk/research/jackson-steve",
+      "fields": {}
+    },
+    {
+      "name": "Jeanne Salje",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/jeanne-salje",
+      "fields": {}
+    },
+    {
+      "name": "Ritwick Sawarkar",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/ritwick-sawarkar",
+      "fields": {}
+    },
+    {
+      "name": "Katherine Stott",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/katherine-stott",
+      "fields": {}
+    },
+    {
+      "name": "Evgeny Zatulovskiy",
+      "url": "https://www.bioc.cam.ac.uk/research/faculty/evgeny-zatulovskiy",
+      "fields": {}
+    }
+  ]
+}

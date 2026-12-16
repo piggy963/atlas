@@ -1,17 +1,18 @@
 """Bounded cross-site lab enrichment; collection never changes canonical fields."""
 
-import hashlib
 import json
+import re
 from urllib.parse import urlsplit
 
 import httpx
 
+from atlas.config import ProfileConfig
 from atlas.db import new_id, now
-from atlas.descriptions import extract_description, relevant_links, url_key
-from atlas.evidence import add_review
+from atlas.descriptions import extract_description, principal, relevant_links, url_key
+from atlas.evidence import add_review, snapshot_config
 from atlas.fetch import AccessBlocked, Fetcher
 
-VERSION = "profile-description-v2.2"
+VERSION = "profile-description-v3"
 
 
 def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
@@ -35,7 +36,7 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
             run_id,
             source.id,
             now(),
-            hashlib.sha256(source.model_dump_json().encode()).hexdigest(),
+            snapshot_config(connection, source.model_dump()),
             VERSION,
         ),
     )
@@ -63,13 +64,20 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
         for candidate in candidates:
             payload = json.loads(candidate["payload_json"])["fields"]
             leader = payload.get("listed_leader", "")
-            identities = [leader] if leader else []
+            identities = [
+                v
+                for v in (leader, payload.get("lab_name"), payload.get("researcher_name"))
+                if isinstance(v, str) and v
+            ]
+            candidate_payload = json.loads(candidate["payload_json"])
+            identities.extend(
+                r["name"] for r in candidate_payload.get("leaders", []) if r.get("name")
+            )
             mapping = connection.execute(
                 "SELECT entity_id FROM source_entity_mappings WHERE candidate_id=?",
                 (candidate["id"],),
             ).fetchone()
             start = candidate["url"]
-            trusted = True
             if not start and mapping:
                 person = connection.execute(
                     "SELECT r.name,r.official_profile FROM lab_leadership l JOIN researchers r "
@@ -79,16 +87,25 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
                 if person:
                     start = person["official_profile"]
                     identities.append(person["name"])
-                    trusted = False
-            queue = [(0, 0, url_key(start), trusted)] if start else []
+            role = source.profile.role if candidate["url"] else "researcher"
+            if (
+                source.parser != "html_records"
+                and start
+                and urlsplit(start).hostname not in source.allowed_hosts
+            ):
+                role = "lab_website"
+            if start and urlsplit(start).hostname in source.profile.lab_site_hosts:
+                role = "lab_website"
+            queue = [(0, 0, url_key(start), role)] if start else []
             seen = set()
             reasons = [] if start else ["missing_url"]
             pages = successes = descriptions = 0
             fallback = False
             last_fid = None
-            while queue and pages < 6:
+            obtained_title = payload.get("research_title", "")
+            while queue and pages < source.crawl.max_pages:
                 queue.sort()
-                priority, depth, url, link_trusted = queue.pop(0)
+                priority, depth, url, page_role = queue.pop(0)
                 if url in seen:
                     continue
                 seen.add(url)
@@ -125,8 +142,30 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
                         continue
                     seen.add(final)
                     successes += 1
+                    root = principal(page.text)
+                    heading = root.select_one(source.profile.identity_selector)
+                    heading_text = heading.get_text(" ", strip=True) if heading else ""
+                    context = page_role == "lab_website" or (
+                        source.parser != "html_records"
+                        and page_role == "institutional_group"
+                        and bool(re.search(r"\b(lab|laboratory|group)\b", heading_text, re.I))
+                    )
+                    page_profile = source.profile if depth == 0 else ProfileConfig(role=page_role)
+                    for pattern in page_profile.review_patterns:
+                        if re.search(pattern, root.get_text(" ", strip=True)):
+                            with connection:
+                                add_review(
+                                    connection,
+                                    candidate["id"],
+                                    mapping[0] if mapping else None,
+                                    "Profile status or scope requires review",
+                                )
                     paragraphs, method = extract_description(
-                        page.text, trusted=link_trusted, identities=identities
+                        page.text,
+                        trusted=context,
+                        identities=identities,
+                        profile=page_profile,
+                        crawl=source.crawl,
                     )
                     # A PI profile may supply only passages explicitly describing lab research.
                     if not candidate["url"] and depth == 0:
@@ -151,7 +190,13 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
                         )
                         if depth == 0 and candidate["url"]:
                             try:
-                                facts = parse_profile(page.text, "lab", candidate["name"])
+                                facts = parse_profile(
+                                    page.text,
+                                    "lab",
+                                    candidate["name"],
+                                    profile=source.profile,
+                                    base_url=page.final_url,
+                                )
                             except ValueError:
                                 facts = {}
                             for field, (value, quote) in facts.items():
@@ -174,16 +219,31 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
                                     ),
                                 )
                                 result["facts"] += 1
-                    links = relevant_links(page.text, page.final_url, identities=identities)
-                    if depth < 2:
+                                if field == "research_title":
+                                    obtained_title = value
+                    links = relevant_links(
+                        page.text,
+                        page.final_url,
+                        identities=identities,
+                        role=page_role,
+                        profile=page_profile,
+                    )
+                    if depth < source.crawl.max_depth:
                         for rank, link, explicit in links:
                             if link not in seen:
                                 # Same-site links inherit the established lab identity.
-                                inherit = (
-                                    link_trusted
-                                    and urlsplit(link).hostname == urlsplit(page.final_url).hostname
+                                same_host = (
+                                    urlsplit(link).hostname == urlsplit(page.final_url).hostname
                                 )
-                                queue.append((rank, depth + 1, link, explicit or inherit))
+                                link_role = (
+                                    page_role if same_host and not explicit else "lab_website"
+                                )
+                                if (
+                                    urlsplit(link).hostname in source.allowed_hosts
+                                    and urlsplit(link).hostname not in source.profile.lab_site_hosts
+                                ):
+                                    link_role = "institutional_group"
+                                queue.append((rank, depth + 1, link, link_role))
                     elif any(link not in seen for _, link, _ in links):
                         reasons.append("exhausted_traversal_budget")
                 except (ValueError, OSError, AccessBlocked, httpx.HTTPError) as error:
@@ -208,7 +268,7 @@ def enrich_labs(connection, source, cache, limit, *, candidate_id=None):
                 reasons.append("exhausted_traversal_budget")
             if not descriptions:
                 reasons.append("no_relevant_passage")
-            title = payload.get("research_title") or candidate["name"]
+            title = obtained_title
             if not title or not title.strip():
                 reasons.append("missing_title")
             complete = bool(descriptions and title and title.strip())

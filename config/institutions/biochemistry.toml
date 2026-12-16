@@ -1,0 +1,58 @@
+version = 2
+
+[[sources]]
+id = 'cambridge-biochemistry-leaders'
+organization_id = 'cambridge-biochemistry'
+kind = 'labs'
+parser = 'html_records'
+authority = 'group_leaders'
+url = 'https://www.bioc.cam.ac.uk/research/faculty'
+allowed_hosts = ['www.bioc.cam.ac.uk']
+allowed_paths = ['/research/faculty']
+row_selector = 'main nav li:has(> a[href="/research/faculty"]) > ul > li'
+excluded_row_selector = ':has(> a[href="/research/associate-faculty"]), :has(> a[href="/research/facility-managers"]), :has(> a[href="/research/emeritus-faculty"])'
+enabled = true
+access_reviewed = true
+access_notes = 'Project owner requested institutional onboarding. Reviewed static Faculty subsection 2026-12-16, linked from Research Group Leaders; exclude honorary, emeritus and facility sections. Respect live robots and three-second host interval. This is configured roster coverage, not a census claim.'
+min_records = 30
+max_pages = 1
+
+[sources.profile]
+role = 'institutional_group'
+content_selector = 'main'
+identity_selector = 'h1'
+research_selector = '[data-testid="prose"]:has(> h2)'
+stop_labels = ['Research objectives', 'Key publications']
+lab_link_selector = 'a[href]:is([href*="lab"], [href*="group"])'
+exclude_paths = ['/research/faculty', '/research/associate-faculty', '/research/emeritus-faculty', '/research/facility-managers', '/postgraduates', '/about-us', '/teaching']
+
+[sources.profile.field_mappings.research_title]
+selector = '[data-testid="prose"] > h2'
+
+[[sources.records]]
+kind = 'lab'
+label_field = 'researcher_name'
+url_field = 'website'
+identity_url_field = 'website'
+[sources.records.fields.researcher_name]
+selector = ':scope > a'
+required = true
+[sources.records.fields.website]
+selector = ':scope > a'
+attribute = 'href'
+required = true
+
+[[sources.records]]
+kind = 'researcher'
+label_field = 'researcher_name'
+url_field = 'official_profile'
+identity_url_field = 'official_profile'
+[sources.records.fields.researcher_name]
+selector = ':scope > a'
+required = true
+[sources.records.fields.official_profile]
+selector = ':scope > a'
+attribute = 'href'
+required = true
+[sources.records.fields.position]
+value = 'Group leader (reviewed departmental roster)'

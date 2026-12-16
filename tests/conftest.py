@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def registry():
-    return load_registry(ROOT / "config/sources.toml")
+    return load_registry(ROOT / "tests/fixtures/legacy_registry.toml")
 
 
 @pytest.fixture

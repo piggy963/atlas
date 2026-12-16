@@ -114,6 +114,11 @@ class Fetcher:
             or parsed.port not in (None, 443)
         ):
             raise AccessBlocked(f"URL outside configured HTTPS hosts: {url}")
+        if (
+            not any((parsed.path or "/").startswith(prefix) for prefix in self.source.allowed_paths)
+            and parsed.path != "/robots.txt"
+        ):
+            raise AccessBlocked(f"Directory path outside reviewed paths: {url}")
 
     def request(self, url: str) -> httpx.Response:
         self.check_url(url)

@@ -26,7 +26,7 @@ def replay(connection, source, tmp_path, fixtures, name="labs.html", captured=CA
 
 def test_migration_idempotent_and_foreign_keys_enforced(connection):
     migrate(connection)
-    assert connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 3
+    assert connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 4
     with pytest.raises(sqlite3.IntegrityError):
         connection.execute("INSERT INTO labs(id,name) VALUES ('missing','Invalid')")
     connection.rollback()

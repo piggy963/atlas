@@ -89,8 +89,12 @@ def sync_registry(connection: sqlite3.Connection, registry: Registry) -> None:
             )
 
 
-def report(connection: sqlite3.Connection) -> dict:
+def report(connection: sqlite3.Connection, organization=None, include_children=False) -> dict:
+    from atlas.scope import organization_ids, scoped_entities
     from atlas.summaries import completeness
+
+    units = organization_ids(connection, organization, include_children)
+    entity_ids = scoped_entities(connection, units)
 
     counts = {}
     for table in (
@@ -105,17 +109,88 @@ def report(connection: sqlite3.Connection) -> dict:
         "processing_rules",
     ):
         counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    sources = [
+        dict(r)
+        for r in connection.execute("SELECT * FROM sources")
+        if r["organization_id"] in units
+    ]
+    source_ids = {s["id"] for s in sources}
+    candidate_ids = {
+        r["id"]
+        for r in connection.execute("SELECT id,source_id FROM candidates")
+        if r["source_id"] in source_ids
+    }
+    if organization:
+        counts["organizations"] = len(units)
+        counts["sources"] = len(sources)
+        source_ids = {s["id"] for s in sources}
+        counts["candidates"] = sum(
+            r["source_id"] in source_ids
+            for r in connection.execute("SELECT source_id FROM candidates")
+        )
+        for table in ("labs", "researchers"):
+            counts[table] = sum(
+                r["id"] in entity_ids for r in connection.execute(f"SELECT id FROM {table}")
+            )
+        counts["lab_leadership"] = sum(
+            r["lab_id"] in entity_ids
+            for r in connection.execute("SELECT lab_id FROM lab_leadership")
+        )
+        counts["assertions"] = sum(
+            r["entity_id"] in entity_ids or r["candidate_id"] in candidate_ids
+            for r in connection.execute("SELECT entity_id,candidate_id FROM assertions")
+        )
+        for table in ("processing_decisions", "processing_rules"):
+            counts[table] = sum(
+                r[0] in units for r in connection.execute(f"SELECT organization_id FROM {table}")
+            )
     return {
-        "lab_completeness": completeness(connection),
+        "organization_ids": sorted(units),
+        "configured_sources": [
+            {
+                "id": s["id"],
+                "organization_id": s["organization_id"],
+                "enabled": bool(s["enabled"]),
+                "url": s["url"],
+                "last_success_at": s["last_success_at"],
+            }
+            for s in sources
+        ],
+        "lab_completeness": completeness(connection, organization, include_children),
         "counts": counts,
-        "open_reviews": connection.execute(
-            "SELECT COUNT(*) FROM review_items WHERE status='open'"
-        ).fetchone()[0],
+        "coverage": [
+            {
+                "organization_id": unit,
+                "configured_sources": sum(s["organization_id"] == unit for s in sources),
+            }
+            for unit in sorted(units)
+        ],
+        "open_reviews": sum(
+            not organization
+            or row["candidate_id"] in candidate_ids
+            or row["entity_id"] in entity_ids
+            for row in connection.execute("SELECT * FROM review_items WHERE status='open'")
+        ),
+        "unresolved_relationships": [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM review_items WHERE status='open' AND reason IN "
+                "('Resolve listed leader identity',"
+                "'Leadership changed; review historical relationship')"
+            )
+            if not organization
+            or row["candidate_id"] in candidate_ids
+            or row["entity_id"] in entity_ids
+        ],
         "runs": [
             dict(row)
             for row in connection.execute(
-                "SELECT id,source_id,status,mode,pages,rows_seen,candidates_seen,issues_json "
-                "FROM collection_runs ORDER BY started_at DESC LIMIT 20"
+                "SELECT r.id,r.source_id,r.status,r.mode,r.pages,r.rows_seen,"
+                "r.candidates_seen,r.issues_json "
+                "FROM collection_runs r JOIN sources s ON s.id=r.source_id "
+                "WHERE s.organization_id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY r.started_at DESC LIMIT 20",
+                (json.dumps(sorted(units)),),
             )
         ],
         "foreign_key_errors": [list(row) for row in connection.execute("PRAGMA foreign_key_check")],
@@ -124,11 +199,13 @@ def report(connection: sqlite3.Connection) -> dict:
             dict(row)
             for row in connection.execute(
                 "SELECT organization_id,scope_status,COUNT(*) AS candidates FROM processing_state "
-                "GROUP BY organization_id,scope_status"
+                "WHERE organization_id IN (SELECT value FROM json_each(?)) "
+                "GROUP BY organization_id,scope_status",
+                (json.dumps(sorted(units)),),
             )
         ],
     }
 
 
-def dump_report(connection: sqlite3.Connection) -> str:
-    return json.dumps(report(connection), indent=2)
+def dump_report(connection: sqlite3.Connection, organization=None, include_children=False) -> str:
+    return json.dumps(report(connection, organization, include_children), indent=2)

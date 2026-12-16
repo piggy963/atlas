@@ -4,15 +4,16 @@ import argparse
 import json
 import logging
 import sqlite3
-import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
 from atlas.config import load_registry, load_vocabulary
 from atlas.db import connect, dump_report, migrate, sync_registry
+from atlas.discovery import parse_directory
 from atlas.evidence import override_field
 from atlas.export import export_verified
 from atlas.merge import merge_entities
+from atlas.orchestration import collect, seed_rules
 from atlas.pipeline import discover
 from atlas.processing import add_rule, reconcile
 from atlas.profiles import enrich_profiles
@@ -46,7 +47,34 @@ def main(argv: list[str] | None = None) -> int:
     collection.add_argument("--html", type=Path, help="Replay a saved UTF-8 directory page")
     collection.add_argument("--observed-at", type=capture_time, help="Original page capture time")
     collection.add_argument("--cache", type=Path, default=Path("data/cache"))
-    commands.add_parser("report", help="Database integrity, counts and run statuses")
+    report_parser = commands.add_parser(
+        "report", help="Database integrity, counts and run statuses"
+    )
+    report_parser.add_argument("--organization")
+    report_parser.add_argument("--include-children", action="store_true")
+    config_parser = commands.add_parser(
+        "config", help="Validate configuration without opening a database"
+    )
+    config_parser.add_argument("operation", choices=["validate"])
+    source_parser = commands.add_parser(
+        "source", help="Inspect a directory without opening a database"
+    )
+    source_parser.add_argument("operation", choices=["inspect"])
+    source_parser.add_argument("--source", required=True)
+    source_parser.add_argument("--html", type=Path, required=True)
+    source_parser.add_argument("--page-url")
+    evaluation = commands.add_parser(
+        "evaluate", help="Compare an independent JSON reference read-only"
+    )
+    evaluation.add_argument("--reference", type=Path, required=True)
+    run_parser = commands.add_parser(
+        "collect", help="Collect and reconcile configured institution sources"
+    )
+    run_parser.add_argument("--organization", required=True)
+    run_parser.add_argument("--include-children", action="store_true")
+    run_parser.add_argument("--limit", type=int, default=100)
+    run_parser.add_argument("--cache", type=Path, default=Path("data/cache"))
+    run_parser.add_argument("--rules", type=Path, default=Path("config/review_rules.toml"))
     commands.add_parser("reviews", help="List unresolved candidate identity decisions")
     accept = commands.add_parser("accept", help="Manually confirm a candidate identity")
     accept.add_argument("candidate_id")
@@ -54,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     accept.add_argument("--entity-id", help="Link to an existing entity after manual review")
     export = commands.add_parser("export", help="Atomically export verified lab identities")
     export.add_argument("--output", type=Path, default=Path("data/exports/labs.json"))
+    export.add_argument("--organization")
+    export.add_argument("--include-children", action="store_true")
     process = commands.add_parser(
         "reconcile", help="Resolve identities, fields and department leadership"
     )
@@ -98,6 +128,51 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     if args.command == "discover" and bool(args.html) != bool(args.observed_at):
         parser.error("--html and --observed-at must be used together")
+    if args.command == "evaluate":
+        from atlas.evaluation import evaluate_reference
+
+        try:
+            database = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
+            database.row_factory = sqlite3.Row
+            database.execute("PRAGMA query_only=ON")
+            try:
+                result = evaluate_reference(database, json.loads(args.reference.read_text()))
+                print(json.dumps(result, indent=2))
+                return 0 if result["pass"] else 2
+            finally:
+                database.close()
+        except (ValueError, OSError, sqlite3.Error, KeyError) as error:
+            logging.error("%s", error)
+            return 1
+    if args.command in ("config", "source"):
+        try:
+            registry = load_registry(args.config)
+            if args.command == "config":
+                print(
+                    json.dumps(
+                        {
+                            "valid": True,
+                            "version": registry.version,
+                            "organizations": [o.id for o in registry.organizations],
+                            "sources": [s.id for s in registry.sources],
+                        },
+                        indent=2,
+                    )
+                )
+                return 0
+            source = next((s for s in registry.sources if s.id == args.source), None)
+            if source is None:
+                raise ValueError("Unknown source")
+            result = parse_directory(args.html.read_text(), source, args.page_url or source.url)
+            if not result.rows_seen:
+                result.issues.append(
+                    {"reason": "No static rows: check selector or unsupported JavaScript layout"}
+                )
+            print(result.model_dump_json(indent=2))
+            return 0 if result.candidates and not result.rejected_rows and not result.issues else 2
+        except (ValueError, OSError) as error:
+            logging.error("%s", error)
+            return 1
     connection = connect(args.db)
     try:
         migrate(connection)
@@ -133,7 +208,19 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2))
             return 0 if result["status"] == "success" else 2
         elif args.command == "report":
-            print(dump_report(connection))
+            print(dump_report(connection, args.organization, args.include_children))
+        elif args.command == "collect":
+            result = collect(
+                connection,
+                load_registry(args.config),
+                args.organization,
+                args.cache,
+                include_children=args.include_children,
+                limit=args.limit,
+                rules=args.rules,
+            )
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] == "success" else 2
         elif args.command == "reviews":
             print(
                 json.dumps(
@@ -154,21 +241,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "export":
             print(
                 json.dumps(
-                    {"labs": export_verified(connection, args.output), "output": str(args.output)}
+                    {
+                        "labs": export_verified(
+                            connection, args.output, args.organization, args.include_children
+                        ),
+                        "output": str(args.output),
+                    }
                 )
             )
         elif args.command == "reconcile":
-            if args.rules.exists():
-                with args.rules.open("rb") as stream:
-                    data = tomllib.load(stream)
-                for rule in data.get("rules", []):
-                    disabled = connection.execute(
-                        "SELECT 1 FROM processing_rules WHERE organization_id=? AND kind=? "
-                        "AND match_type=? AND match_value=? AND active=0",
-                        (rule["organization_id"], rule["kind"], rule["match_type"], rule["value"]),
-                    ).fetchone()
-                    if not disabled:
-                        add_rule(connection, **rule)
+            seed_rules(connection, args.rules, {args.organization})
             print(json.dumps(reconcile(connection, args.organization), indent=2))
         elif args.command == "enrich":
             registry = load_registry(args.config)

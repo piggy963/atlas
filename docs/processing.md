@@ -18,9 +18,9 @@ Enrichment defaults to ten labs/profiles, choosing the least recently checked ca
 
 ## Identity and scope rules
 
-Existing source mappings preserve canonical IDs. Within one organisation and entity kind, the same official profile/group URL can connect candidates. Names alone never merge canonical identities. Name normalisation removes honorifics, whitespace and punctuation while preserving letters and diacritics.
+Existing source mappings preserve canonical IDs. Authoritative identity URLs can connect same-kind candidates; researcher identities may be reused across organisations. A shared external website is not an identity URL unless the reviewed mapping explicitly designates it. Cross-organisation name-only matches open duplicate review instead of merging. Names alone never merge canonical identities. Name normalisation removes honorifics, whitespace and punctuation while preserving letters and diacritics.
 
-A lab's explicitly listed leader links to a uniquely matching researcher in the same organisation, or to a target specified by a manual alias. Nicknames are not automatically expanded. Ambiguous identities, conflicting rules and changed leadership go to review. The group listing establishes provisional lab membership; a researcher receives department membership through resolved leadership. An exclusion affects only the specified department, not the person's existence or other affiliations. An exclusion contradicting explicit leadership opens review rather than silently winning.
+A lab’s listed leaders resolve through paired source record keys, explicit identity URLs, unique scoped name matches or persistent manual aliases. Nicknames are not automatically expanded. Ambiguous identities, conflicting rules and changed leadership go to review. A reviewed authoritative lab directory or group-leader roster establishes provisional organisational lab membership; a researcher receives membership through resolved leadership. General people and affiliate sources never create labs automatically. Multiple explicitly listed leaders are supported, with changed leadership sets queued for review. An exclusion affects only the specified department, not the person's existence or other affiliations. An exclusion contradicting explicit leadership opens review rather than silently winning.
 
 Automatic decisions record their policy version and `method=automatic`. Applied human rules and merges record `method=manual` and their reasons/rule IDs. Canonical `verified` status means the identity passed this policy or manual acceptance; it does not mean it passed the forthcoming gold-standard evaluation.
 
@@ -93,3 +93,42 @@ Use `atlas enrich --source cambridge-genetics-labs --candidate CANDIDATE_UUID` t
 `atlas details ENTITY_UUID` returns an object containing `fields`, `summary_passages` and `contacts`. Exports include paragraph source URLs, extraction method and observation time. Contacts prefer collected email for the lab or confirmed leader; otherwise they expose the existing main website as `kind: website`. The stored main website is unchanged.
 
 Reviewed description observations can be excluded through an audited `exclude_description` processing decision referencing their fetch and parser version. Raw observations remain available; excluded passages are not assembled.
+
+## Adding an institution
+
+Use version-two institution TOML files, included by a registry using `include = ['sources.toml', 'institutions/example.toml']`. Included organisations and sources are combined and checked for duplicate IDs, missing references and include/organisation cycles. Shared parent organisations must be declared once. Organisation hierarchy is independent of membership and leadership.
+
+Each source defines:
+
+- `kind`: existing CLI category (`labs` or `pis`); it does not determine HTML layout or every emitted entity type.
+- `parser = 'html_records'`, a repeated `row_selector`, optional `excluded_row_selector`, and `authority`: `lab_directory`, `group_leaders`, `people` or `affiliates`.
+- `allowed_hosts`, `allowed_paths`, seed `url`, optional reviewed `pages`, optional `next_selector`, and `max_pages` for directory traversal. Profile enrichment retains separate public-URL checking and bounded external traversal.
+- One or more `records` mappings with `kind`, `label_field`, optional `url_field`, `key_field` and `identity_url_field`. A group-leader row can emit both entity types and an explicit link. A general people/affiliate source cannot emit labs.
+- Field mappings use CSS `selector` (`:scope` means the whole record), optional `attribute` such as `href`, `required`, `multiple` or a reviewed constant `value`. Names, research titles, roles and URLs are mapped explicitly. The label remains a display label, never an automatic research title. Canonical fields include `lab_name`, `researcher_name`, `research_title`, `website`, `official_profile`, `position`, `research_description`, `leader_names` and `leader_urls`.
+
+Prefer a stable source identifier or unique official profile URL for keys. Version-two keys include entity kind, so a lab and researcher can share a profile URL. If rows share a non-unique external website, configure a separate stable `key_field` and do not designate that website as `identity_url_field`. Lists of leader names and URLs are paired in document order; a reviewed group-leader source also binds the researcher records emitted by the same row. Names alone never merge canonical entities across organisations.
+
+`profile` configures `role` (`institutional_group`, `researcher`, `lab_website`), `content_selector`, `identity_selector`, `research_selector`, research/stop labels, `field_mappings`, `lab_link_selector`, `exclude_paths`, and reviewed dedicated `lab_site_hosts`. Profile headers within main/article content retain their identity heading. Dedicated sites may expose research/about links in navigation; shared institutional pages do not inherit that broad trust. Explicit lab-site links establish a bounded traversal route, not institutional membership. Institution pages need lab/person context before descriptions are accepted.
+
+Optional `exclude_text_patterns` omit non-research passages; `review_patterns` flag status/scope notices for human review. These must be valid regular expressions. LMB uses them for future-arrival and memorial notices: no active/inactive status is inferred. Current activity remains unknown.
+
+`crawl` supports `max_pages` (6), `max_depth` (2), `max_paragraphs` (3), `source_chars` (6000), and `aggregate_chars` (20000). Defaults are shown in parentheses. The most restrictive aggregate cap applies when several source configurations map to one lab. Failed/empty collection preserves older nonempty observations; manual overrides retain priority. A genuine research title/topic and a summary are required for completion, even when an institution has no title in its directory.
+
+Before enabling a source, inspect its raw static HTML and robots/access conditions. Run `config validate` and `source inspect`; confirm every listing row is accepted, explicitly excluded, or reported with missing mappings. A zero-row result is actionable unsupported-layout/selector feedback, not evidence of an empty institution. Browser rendering and APIs are deferred.
+
+Capture dated fixtures with source URLs and hashes. Check ten representative profiles, or all if fewer; include unusual headings, external sites and uncertain status. Compare source text with independently reviewed expectations. The Biochemistry Faculty subsection currently accounts for 40 rows: 37 group entries and three excluded honorary/facility/emeritus sections. LMB accounts for 54 listed groups. These are captured directory counts, not independent institutional censuses.
+
+## Generic reference evaluation and reports
+
+`atlas report --organization ID` and `atlas export --organization ID` select that organisation's mappings and scope. `--include-children` includes configured descendants; LMB remains independent of the University of Cambridge. Reports distinguish configured sources, field completeness, unresolved relationships and request outcomes. Global integrity checks always cover the entire database.
+
+The generic read-only evaluator accepts JSON containing `organization_id`, `labs` and/or `researchers`. Each expected record has `name`, optional `url`, optional `fields` and a `contains` list naming fields tested for text containment. URL identity is tried before unique normalised name. Blank reference values are unevaluated. A mismatch is reported rather than imported.
+
+```bash
+.venv/bin/atlas --db data/institution-validation.sqlite evaluate \
+  --reference tests/fixtures/institutions/lmb-reference.json
+```
+
+The Genetics workbook evaluator remains a benchmark adapter with its own exclusions, workbook parsing and reviewed URL correspondences; it shares comparison normalisation with the generic evaluator. Institution-specific expected answers do not enter runtime extraction.
+
+Version-one table/card configurations remain supported through the legacy adapter, retaining existing source keys and candidate UUIDs. Historical assertions and policy labels are retained. New decisions use `institution-evidence-v2` and link an immutable effective configuration snapshot. Migration 004 adds leadership observations, configuration snapshots and decision/configuration links without rewriting historical data.
