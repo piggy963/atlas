@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=Path("data/atlas.sqlite"))
     parser.add_argument("--config", type=Path, default=Path("config/sources.toml"))
     commands = parser.add_subparsers(dest="command", required=True)
+    from atlas.publications.cli import add_parser as add_publications_parser
+
+    add_publications_parser(commands)
     init = commands.add_parser(
         "init", help="Apply migrations and register source and vocabulary configs"
     )
@@ -126,6 +129,10 @@ def main(argv: list[str] | None = None) -> int:
     details.add_argument("entity_id")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    if args.command == "publications":
+        from atlas.publications.cli import run as run_publications
+
+        return run_publications(args)
     if args.command == "discover" and bool(args.html) != bool(args.observed_at):
         parser.error("--html and --observed-at must be used together")
     if args.command == "evaluate":

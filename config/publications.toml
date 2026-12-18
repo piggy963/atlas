@@ -1,0 +1,28 @@
+version = 1
+cache_dir = "data/cache/publications"
+max_publications = 5
+max_works = 50
+identity_pages = 4
+identity_depth = 3
+abstract_pages = 3
+api_interval = 1.0
+html_interval = 3.0
+timeout = 20.0
+max_html_bytes = 2097152
+max_api_bytes = 16777216
+author_days = 30
+work_days = 30
+work_list_days = 7
+negative_hours = 24
+
+# Independently reviewed supplementary profiles for abbreviated names; these are
+# source inputs, not imported database identifiers or reference-workbook answers.
+[identity_sources."https://www.gen.cam.ac.uk/people/ben-hall"]
+profiles = ["https://profiles.ucl.ac.uk/33570", "https://orcid.org/0000-0003-0355-2946"]
+names = ["Benjamin Hall", "Benjamin A Hall"]
+reason = "UCL's official profile identifies Professor Ben/Benjamin Hall, links his ORCID, and describes the same Cambridge MRC Cancer Unit programme as the Genetics profile."
+
+[identity_sources."https://www.gen.cam.ac.uk/people/matt-castle"]
+profiles = ["https://orcid.org/0000-0002-9439-552X"]
+names = ["Matthew Castle", "Matthew David Castle"]
+reason = "The public ORCID record names Matthew David/Matthew Castle and lists Head of Bioinformatics Training Facility (Genetics), University of Cambridge, matching the directory role."

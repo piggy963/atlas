@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore Cambridge Genetics labs, researchers and collected publications.">
+  <title>Atlas · Cambridge Genetics</title>
+  <link rel="stylesheet" href="styles.css"><script src="app.js" defer></script>
+</head>
+<body>
+<header class="site-header"><div class="shell header-inner">
+  <a class="brand" href="index.html" aria-label="Atlas home"><span class="brand-mark">a</span>atlas<span class="demo-label">LAB FINDER / DEMO</span></a>
+  <nav aria-label="Main navigation"><a href="index.html" aria-current="page">Explore labs</a><a href="planning.html">Project plan <span aria-hidden="true">↗</span></a></nav>
+</div></header>
+<main class="shell">
+  <section class="hero">
+    <div><p class="eyebrow"><span class="dot"></span> UNIVERSITY OF CAMBRIDGE · GENETICS</p>
+    <h1>Find your next<br><em>research home.</em></h1>
+    <p class="hero-copy">Explore the people, questions and papers behind Cambridge Genetics. A starting point for your next research placement.</p></div>
+    <div class="hero-note"><span class="note-index">01 / PILOT COLLECTION</span><p>Follow your curiosity.<br>Find the people asking<br>your kind of questions.</p><div class="note-line"></div><span>Built from institutional profiles<br>and sourced publication records.</span></div>
+  </section>
+  <section class="stats" aria-label="Collection overview" id="stats"><p>Loading collected data…</p></section>
+  <div class="coverage-note" id="coverage" role="status"></div>
+  <section class="directory" aria-label="Research directory">
+    <aside class="filters">
+      <div class="filter-heading"><h2>Explore by interest</h2><button id="reset" class="text-button" type="button">Reset</button></div>
+      <label for="search">Name or research interest</label><input id="search" type="search" placeholder="e.g. evolution, Jiggins" autocomplete="off">
+      <label for="topic">Research topic</label><select id="topic"><option value="">All topics</option></select>
+      <label for="mesh">MeSH term</label><select id="mesh"><option value="">All MeSH terms</option></select>
+      <p class="filter-help">Topics and MeSH terms come from collected papers. Choosing both filters finds profiles matching both selections.</p>
+      <div class="filter-footnote"><span class="small-icon" aria-hidden="true">↗</span><p>Still exploring?<br>Open a profile to read its research summary, recent papers and original sources.</p></div>
+    </aside>
+    <div class="results">
+      <div class="results-toolbar"><div class="tabs" role="tablist" aria-label="Entity type"><button id="labs-tab" role="tab" aria-selected="true" aria-controls="results-panel" data-view="labs">Labs <span id="lab-count"></span></button><button id="people-tab" role="tab" aria-selected="false" aria-controls="results-panel" tabindex="-1" data-view="researchers">Researchers <span id="people-count"></span></button></div><span id="result-count" class="result-count" aria-live="polite"></span></div>
+      <div id="results-panel" role="tabpanel" aria-labelledby="labs-tab"><div id="cards" class="cards"></div></div>
+      <div id="error" class="empty" hidden></div>
+    </div>
+  </section>
+</main>
+<footer class="shell footer"><span>atlas · An evidence-backed research directory</span><span id="snapshot-date"></span><a href="planning.html">Read the project plan ↗</a></footer>
+<dialog id="profile-dialog" aria-labelledby="profile-title"><div class="dialog-top"><span class="eyebrow">ATLAS / PROFILE</span><button id="close-profile" class="close-button" aria-label="Close profile">✕</button></div><div id="profile-content"></div></dialog>
+<noscript><p class="shell">Enable JavaScript to browse this local demo. The snapshot is available in <a href="data/atlas.json">JSON format</a>.</p></noscript>
+</body>
+</html>

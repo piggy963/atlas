@@ -7,7 +7,7 @@ name = "atlas-labfinder"
 version = "0.1.0"
 description = "Evidence-backed discovery of life sciences research groups"
 requires-python = ">=3.11"
-dependencies = ["beautifulsoup4>=4.12,<5", "httpx>=0.27,<1", "pydantic>=2.7,<3"]
+dependencies = ["beautifulsoup4>=4.12,<5", "httpx>=0.27,<1", "pydantic>=2.7,<3", "python-dotenv>=1,<2"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
@@ -19,7 +19,7 @@ atlas = "atlas.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-atlas = ["migrations/*.sql"]
+atlas = ["migrations/*.sql", "publication_migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

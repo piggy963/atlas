@@ -116,11 +116,98 @@ Tests use temporary databases, synthetic layouts, seven cached Genetics/lab prof
 
 1. Review scoped coverage and unresolved identity/activity cases for each configured institution.
 2. Expand profile validation beyond the ten reviewed profiles per new institution before claiming full enrichment coverage.
-3. Implement OpenAlex identity resolution and Europe PMC publication enrichment.
+3. Resolve publication identity reviews and expand coverage beyond verified Genetics leaders.
 4. Add evidence-backed topic/method extraction and student recruitment collection.
 5. Add Biochemistry and LMB adapters, then expand the institutional scope inventory.
 6. Add coverage metrics, institution exports, backups, and scheduled refreshes after local validation.
 
-[config/scope.toml](config/scope.toml) is a planning inventory, not a complete Cambridge census or an executable source registry. [config/vocabulary.toml](config/vocabulary.toml) seeds four illustrative terms; classification is not yet implemented. External IDs and ontology mappings are deliberately unset until verified.
+[config/scope.toml](config/scope.toml) is a planning inventory, not a complete Cambridge census or an executable source registry. [config/vocabulary.toml](config/vocabulary.toml) seeds four illustrative terms; lab classification is not yet implemented. External IDs are populated only after verification; ontology mappings remain unset.
 
 The architecture draws on [JoinALab's collector SOP](https://github.com/EricXu-0805/opportunity-filter-engine/blob/main/docs/collector_sop.md), especially shared engines and source-specific configuration, while using a separate canonical lab/researcher model. No JoinALab implementation code or dataset is vendored.
+
+## Recent publications
+
+Publications live separately in `data/publications.sqlite`. Atlas researcher UUIDs are mirrored
+there and linked through authorships; directory collection never creates publication records.
+Set `OPENALEX_API_KEY` in the root `.env` (existing environment variables take precedence).
+Install updated dependencies with `pip install -e '.[dev]'`. Operational limits and cache lifetimes
+are in `config/publications.toml`.
+
+To inspect proposed identities without changing either database, run:
+
+```bash
+atlas publications inspect-identities --organization cambridge-genetics \
+  --cache-dir /tmp/atlas-identity-cache \
+  --benchmark 'tests/Genetics_reference_templates (1).xlsm' \
+  --output data/exports/identity-inspection.json
+```
+
+Identity traversal defaults to four pages, three links deep; reviewed configuration can raise
+it to six pages. ORCID links embedded in other URLs and alternate ORCIDs are supported. Directory
+membership establishes placement; ambiguous names still require distinguishing identity evidence.
+The following commands persist accepted identities or collected publications:
+
+```bash
+atlas publications resolve-identities --organization cambridge-genetics \
+  --benchmark 'tests/Genetics_reference_templates (1).xlsm' \
+  --output data/exports/publication-identities.json
+atlas publications reviews --organization cambridge-genetics
+atlas publications collect --organization cambridge-genetics
+atlas publications report --organization cambridge-genetics
+atlas publications export --organization cambridge-genetics \
+  --output data/exports/publications.json
+```
+
+Identity discovery examines all scoped researcher records; publication collection targets scoped
+lab leaders with accepted identities. It searches up to 50 recent articles/reviews and selects at
+most five with sourced text abstracts, including paywalled papers with public abstracts. Abstracts
+come from OpenAlex, exact-identifier Europe PMC retrieval, then up to three associated HTML landing
+pages. Missing annotations remain empty. PDFs, browser rendering and inferred lab attribution are
+not included.
+
+Use `--researcher UUID` or `--limit 3` for a pilot, `--publications-db PATH` for another database,
+`--offline` for zero-network cache replay, and `--refresh` to revalidate cached material. API
+responses and HTML bodies are content-addressed under `data/cache/publications`. Daily quota
+exhaustion and host cooldowns are resumable. Successful data survives failed refreshes.
+
+The reference workbook is read only after independent discovery. Missing/conflicting identifiers
+block that leader's publications. To resolve a reviewed identity explicitly:
+
+```bash
+atlas publications identity-review --review-id 123 --author A1234567890 \
+  --orcid 0000-0000-0000-0000 --reason 'Describe the independent identity evidence'
+```
+
+Supply a real validated ORCID or omit `--orcid`; the example ORCID is a placeholder. Review
+acceptance is durable and records the reason; it can explicitly resolve a benchmark discrepancy.
+Conflicting existing verified Atlas identifiers must be corrected separately before acceptance.
+
+See [publication collection](docs/publications.md) for schema, evidence and failure semantics.
+
+## Local demonstration frontend
+
+The dependency-free static demo displays the collected Genetics labs and directory researchers,
+research summaries with source links, PI identifiers and contact routes, and up to five currently
+selected publications per PI. Paper details include abstracts, journals, dates, access links,
+topics, keywords and MeSH annotations. Filter by topic or MeSH term, combine the filters, or search
+names and research text. The separate project-plan page renders `Planning.md` and offers its
+original Markdown for download.
+
+```bash
+.venv/bin/python scripts/build_demo.py
+.venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory web
+```
+
+Open <http://127.0.0.1:8765>. Alternatively run the **Atlas: demo** VS Code task. The builder opens
+both SQLite databases in read-only mode, makes no network requests, and writes only `web/data/`.
+Rerun it after updating collected data or `Planning.md`. Serve only the `web` directory, which
+contains a public-data snapshot; the database files and `.env` are not served. No API key or build
+tool is needed to browse the demo.
+
+Current coverage is 33 labs, 39 directory researchers, 31 lab summaries, and five papers for each
+of eight lab leaders (39 unique papers; 40 PI–paper links). Uncollected papers and tags are labelled
+as missing. Six directory researchers have no assigned Genetics lab and are shown separately in
+the Researchers view. Tags are publication annotations surfaced through authorship, rather than
+inferred lab classifications. Read-only identity-discovery results are labelled separately from
+identifiers accepted into the main database. If the optional identity CSV is absent, only canonical
+database identifiers are shown.
